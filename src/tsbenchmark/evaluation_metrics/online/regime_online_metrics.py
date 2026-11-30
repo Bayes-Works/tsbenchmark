@@ -103,6 +103,8 @@ def vus_amoc(
     data_sampling_freq,
     max_time_to_detection=5,
     plot=False,
+    ax=None,
+    color=None,
 ):
     """VUS-AMOC: volume under the surface of mean years to detection over false alarms per 10
     years and anomaly magnitude; lower is better. A miss counts as max_time_to_detection (finite),
@@ -110,7 +112,10 @@ def vus_amoc(
     reported separately.
 
     anm_mags: the magnitude of each series, one AMOC curve per distinct value. Each curve sweeps
-    the threshold over every distinct score from no alarm to an alarm at every scored step. 
+    the threshold over every distinct score from no alarm to an alarm at every scored step.
+
+    plot: draw the surface, in a new figure or on the 3-D axes ax (e.g. to compare detectors in
+    one plot), in one color or, if color is None, the viridis gradient.
 
     Limitations:
     - the scores must not depend on the threshold.
@@ -147,5 +152,7 @@ def vus_amoc(
             "anomaly magnitude",
             "years to detection",
             f"VUS-AMOC = {vus:.3f}",
+            ax=ax,
+            color=color,
         )
     return vus
