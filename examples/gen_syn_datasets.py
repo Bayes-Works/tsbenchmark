@@ -1,7 +1,8 @@
-"""Generate synthetic time series with kernel_synth_gen and plot them.
+"""Generate synthetic time series with canari_gen, add a random linear trend to each, save
+them to OUTPUT_DIR and plot them.
 
 Usage:
-    python examples/gen_syn_ts.py
+    python examples/gen_syn_datasets.py
 """
 
 import json
@@ -19,6 +20,7 @@ SAMPLE_FREQUENCY = "W"
 NUM_POINTS_PER_CYCLE = 52
 NUM_SERIES = 20
 MIN_YEARS, MAX_YEARS = 8, 12
+TREND_RANGE = (-1, 1)  # slope of the linear trend of each series, per year, in its std
 SEED = 0
 START_DATE = "2001-09-09"  # Sunday, aligned with the "W" (W-SUN) frequency
 OUTPUT_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "synthetic")
@@ -39,12 +41,21 @@ series = [
     for i, (gen, n) in enumerate(zip(generators, num_obs_list))
 ]
 
+# Add to each series a linear trend from 0, of random slope within TREND_RANGE per year in the
+# standardized space: the slope times the series' std in its own units
+trend_slopes = rng.uniform(*TREND_RANGE, size=NUM_SERIES)
+series = [
+    np.asarray(ts) + slope * np.std(ts) * np.arange(len(ts)) / NUM_POINTS_PER_CYCLE
+    for ts, slope in zip(series, trend_slopes)
+]
+
 fig, axes = plt.subplots(5, 4, figsize=(16, 10), sharex=True)
 for i, (ts, ax) in enumerate(zip(series, axes.ravel())):
     ax.plot(ts, lw=0.8)
     ax.set_title(
         f"ts_{i} ({generators[i].__name__}): "
-        f"{len(ts)} pts = {len(ts) / NUM_POINTS_PER_CYCLE:.1f} yr",
+        f"{len(ts)} pts = {len(ts) / NUM_POINTS_PER_CYCLE:.1f} yr, "
+        f"trend {trend_slopes[i]:+.2f} std/yr",
         fontsize=8,
     )
 fig.tight_layout()
