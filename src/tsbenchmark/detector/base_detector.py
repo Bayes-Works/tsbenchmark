@@ -44,6 +44,7 @@ class BaseDetector(ABC):
             self.threshold = self.tune_threshold(y_train)
         return self
 
+    @abstractmethod
     def _fit(self, y_train, labels_train=None):
         """The method's own learning (labels_train for supervised detectors only); default: none."""
 

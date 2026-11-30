@@ -56,11 +56,10 @@ detector = GaussianNaiveOfflineDetector(threshold=THRESHOLD)
 # Run only on the first series.
 name = next(iter(series_with_anomaly))
 key, y = next(iter(series_with_anomaly[name].items()))
+detector.fit(y[:train_len])
 anm_labels_pred = {
     name: {
-        key: detector.fit(y[:train_len]).detect(
-            y[train_len:], plot=True, anm_labels=anm_labels[name][key]
-        )
+        key: detector.detect(y[train_len:], plot=True, anm_labels=anm_labels[name][key])
     }
 }
 anm_labels_test = {

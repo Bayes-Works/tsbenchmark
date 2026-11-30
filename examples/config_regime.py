@@ -56,7 +56,8 @@ anm_labels_pred, anm_labels_test, anm_scores_pred = {}, {}, {}
 for name in series_with_anomaly:
     anm_labels_pred[name], anm_labels_test[name], anm_scores_pred[name] = {}, {}, {}
     for key, y in series_with_anomaly[name].items():
-        anm_labels_pred[name][key] = detector.fit(y[:train_len]).detect(y[train_len:])
+        detector.fit(y[:train_len])
+        anm_labels_pred[name][key] = detector.detect(y[train_len:])
         anm_scores_pred[name][key] = detector.scores  # scores kept by detect, for VUS-AMOC
         anm_labels_test[name][key] = anm_labels[name][key][train_len:]
 
