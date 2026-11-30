@@ -11,6 +11,7 @@ Usage:
     labels = detector.detect(y[train_len:])
 """
 
+from copy import deepcopy
 from math import erf, sqrt
 
 import numpy as np
@@ -40,13 +41,21 @@ class GaussianNaiveOnlineDetector(OnlineDetector):
         for y_t in y_train:
             self.update(y_t)
 
-    def score_one(self, y_t):
-        if self.n < 2:
-            return np.nan  # too few points for a std
-        std, deviation = sqrt(self.m2 / (self.n - 1)), abs(y_t - self.mean)
-        if std == 0:
-            return float(deviation > 0)  # zero-width Gaussian: any deviation is beyond every interval
-        return erf(deviation / (std * sqrt(2)))  # = 2 * Phi(|Z|) - 1 = P(|Z| <= |y_t - mean| / std) =confidence level of the narrowest central interval containing y_t
+    def score(self, y):
+        """Score every y_t in turn from the Gaussian of the points before it, then take y_t in.
+        Runs on a copy of the fitted state, so the detector itself is left unchanged."""
+        detector = deepcopy(self)
+        scores = np.full(len(y), np.nan)  # NaN while too few points for a std
+        for t, y_t in enumerate(np.asarray(y, dtype=float)):
+            if detector.n >= 2:
+                std = sqrt(detector.m2 / (detector.n - 1))
+                deviation = abs(y_t - detector.mean)
+                if std == 0:
+                    scores[t] = float(deviation > 0)  # zero-width Gaussian: any deviation is beyond every interval
+                else:
+                    scores[t] = erf(deviation / (std * sqrt(2)))  # = 2 * Phi(|Z|) - 1 = P(|Z| <= |y_t - mean| / std) =confidence level of the narrowest central interval containing y_t
+            detector.update(y_t)
+        return scores
 
     def update(self, y_t):
         """Welford's update of the running mean and sum of squared deviations."""

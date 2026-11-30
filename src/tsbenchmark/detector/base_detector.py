@@ -9,7 +9,6 @@ score(y) gives one anomaly score per time step and detect(y) the 0/1 labels. Thr
 """
 
 from abc import ABC, abstractmethod
-from copy import deepcopy
 
 import numpy as np
 
@@ -98,24 +97,6 @@ class OnlineDetector(BaseDetector):
     """
 
     mode = "online"
-
-    @abstractmethod
-    def score_one(self, y_t):
-        """Score of the new point y_t, from the state built on the points before it."""
-
-    @abstractmethod
-    def update(self, y_t):
-        """Take y_t into the state after scoring it: filter step or parameter update."""
-
-    def score(self, y):
-        """Score every point in turn from a copy of the fitted state, so the detector itself is
-        left unchanged. May be replaced by a one-pass version that gives the same scores."""
-        detector = deepcopy(self)
-        scores = np.empty(len(y))
-        for t, y_t in enumerate(np.asarray(y, dtype=float)):
-            scores[t] = detector.score_one(y_t)
-            detector.update(y_t)
-        return scores
 
     def analyze(self, y):
         """Everything the method estimates on y, e.g. {"scores": ..., "changepoints":
