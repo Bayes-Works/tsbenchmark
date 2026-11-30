@@ -54,8 +54,9 @@ def plot_vs_magnitude(values, ylabel, ylim=None, std=None):
     plt.show()
 
 
-def plot_surface(curves, y, xlabel, ylabel, zlabel, title):
-    """Surface through the curves [(x, z), ...]."""
+def plot_surface(curves, y, xlabel, ylabel, zlabel, title, ax=None, color=None):
+    """Surface through the curves [(x, z), ...], in a new figure that is shown, or on the 3-D
+    axes ax. color: one color for the surface; None = the viridis gradient."""
     log_x = [np.log10(1 + x) for x, _ in curves]
     grid = np.linspace(0, max(lx.max() for lx in log_x), 300)
     Z = []
@@ -63,13 +64,17 @@ def plot_surface(curves, y, xlabel, ylabel, zlabel, title):
         lx_unique, last = np.unique(lx[::-1], return_index=True)
         Z.append(np.interp(grid, lx_unique, z[::-1][last]))
     X, Y = np.meshgrid(grid, y)
-    fig = plt.figure(figsize=(7, 5.5))
-    ax = fig.add_subplot(projection="3d")
-    ax.plot_surface(X, Y, np.array(Z), cmap="viridis", rcount=len(y), ccount=len(grid))
+    show = ax is None
+    if show:
+        fig = plt.figure(figsize=(7, 5.5))
+        ax = fig.add_subplot(projection="3d")
+    style = {"cmap": "viridis"} if color is None else {"color": color, "alpha": 0.6}
+    ax.plot_surface(X, Y, np.array(Z), rcount=len(y), ccount=len(grid), **style)
     ticks = [t for t in (0, 1, 10, 100, 1000) if np.log10(1 + t) <= grid[-1]]
     ax.set_xticks(np.log10(1 + np.array(ticks)), ticks)
     ax.set(xlabel=f"{xlabel} (log scale)", ylabel=ylabel, zlabel=zlabel, title=title)
-    plt.show()
+    if show:
+        plt.show()
 
 
 def plot_curve(x, y, xlabel, ylabel, title):
