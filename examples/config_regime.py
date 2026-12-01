@@ -19,7 +19,7 @@ from tsbenchmark.utils import get_num_points_per_year, save_outputs
 # Define anomalies and time series info
 ANM_TYPE = "trend"
 ANM_MAG_LIST = [0.2, 0.4, 0.6, 0.8, 1.0]  # absolute values, mirrored to both signs (not noise)
-ANM_START_RANGE = (0.3, 0.6)  # allowed anm_start_ratio
+ANM_START_RANGE = (0.4, 0.6)  # allowed anm_start_ratio
 NUM_REP = 20  # use the first NUM_REP anm_start_ratio values within ANM_START_RANGE
 NUM_SERIES = None  # load the first NUM_SERIES columns of TS_PATH; None = all
 PLOT_DATASET = True

@@ -92,10 +92,7 @@ class OfflineDetector(BaseDetector):
 
 
 class OnlineDetector(BaseDetector):
-    """The score at t uses y[0..t] only: each point is scored, then used to update the state.
-
-    _fit must leave the detector ready to score a series from its first point.
-    """
+    """The score at t uses y[0..t] only: each point is scored, then used to update the state."""
 
     mode = "online"
 
