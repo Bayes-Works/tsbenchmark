@@ -25,7 +25,6 @@ class GaussianNaiveOfflineDetector(OfflineDetector):
     """
 
     name = "GaussianNaive"
-    learning = "semi-supervised"  # fitted once on the anomaly-free training part, never updated
 
     def __init__(self, threshold=None):
         if threshold is not None and not 0 <= threshold < 1:

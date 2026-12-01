@@ -1,11 +1,12 @@
 """Base classes of the anomaly detectors.
 
 Every detector is used the same way: fit(y_train) on the anomaly-free start of a series, then
-score(y) gives one anomaly score per time step and detect(y) the 0/1 labels. Three kinds:
+score(y) gives one anomaly score per time step, detect(y) the 0/1 labels and analyze(y)
+everything the method estimates beyond the scores. Three kinds:
     - OfflineDetector: the score at t may use the whole series
     - OnlineDetector: the score at t uses y[0..t] only, one point at a time
-    - OfflineToOnlineDetector: an OfflineDetector refitted on y[0..t], with a rule turning its
-      successive results into the score at t
+    - OfflineToOnlineDetector: an OfflineDetector run again as the series grows, its successive
+      results turned into the score at t
 """
 
 from abc import ABC, abstractmethod
@@ -23,7 +24,6 @@ class BaseDetector(ABC):
 
     name = None
     mode = None  # "online" or "offline"
-    learning = None  # "unsupervised", "semi-supervised" or "supervised"
     output = "score"  # "score" (continuous) or "alarm" (0/1, threshold built in)
 
     def __init__(self, data_sampling_freq=None, threshold=None, **params):
@@ -57,6 +57,11 @@ class BaseDetector(ABC):
     def score(self, y):
         """One anomaly score per time step of y, higher = more anomalous, NaN allowed."""
 
+    def analyze(self, y):
+        """Everything the method estimates on y, the scores and more, e.g. {"scores": ...,
+        "changepoints": {position: magnitude}, "forecast": ...}; default: the scores only."""
+        return {"scores": self.score(y)}
+
     def detect(self, y, plot=False, anm_labels=None):
         """0/1 per time step: score > threshold, or the 0/1 scores of an "alarm" detector.
         NaN scores give 0.
@@ -85,11 +90,6 @@ class OfflineDetector(BaseDetector):
 
     mode = "offline"
 
-    def analyze(self, y):
-        """Everything the method estimates on y, e.g. {"scores": ..., "changepoints":
-        {position: magnitude}, "forecast": ...}; default: the scores only."""
-        return {"scores": self.score(y)}
-
 
 class OnlineDetector(BaseDetector):
     """The score at t uses y[0..t] only: each point is scored, then used to update the state.
@@ -99,59 +99,24 @@ class OnlineDetector(BaseDetector):
 
     mode = "online"
 
-    def analyze(self, y):
-        """Everything the method estimates on y, e.g. {"scores": ..., "changepoints":
-        {position: magnitude}, "forecast": ...}; default: the scores only."""
-        return {"scores": self.score(y)}
-
 
 class OfflineToOnlineDetector(BaseDetector):
-    """An OfflineDetector run online: refitted on y[0..t] (or its last `window` points) every
-    refit_every steps, with rule turning its successive analyze() results into the score at t.
-    The training part and the steps between refits get NaN.
+    """An OfflineDetector run online: the score at t comes from the offline detector's analyze()
+    on the series up to t, e.g. an alarm when it finds a changepoint it did not find at t - 1.
+
+    Each method defines score(y): how often the offline detector is run again, on which past
+    points (the training part, then y up to t), and how its successive results become the score
+    at t.
     """
 
     mode = "online"
 
-    class Rule(ABC):
-        """How successive analyze() results become the online score at t. Has memory, e.g. the
-        changepoints of the previous refit, to tell what is new."""
-
-        name = None
-        output = "score"  # "score" or "alarm", passed on to the detector
-
-        @abstractmethod
-        def reset(self):
-            """Clear the memory."""
-
-        @abstractmethod
-        def step(self, result, t):
-            """Score at t from analyze() on y up to t; positions in result count from
-            y[result["start"]]."""
-
-    def __init__(self, offline, rule, refit_every=1, window=None, threshold=None):
-        super().__init__(threshold=threshold, refit_every=refit_every, window=window)
-        self.offline, self.rule = offline, rule
-        self.refit_every, self.window = refit_every, window
-        self.name = f"{offline.name}-online[{rule.name}]"
-        self.learning, self.output = offline.learning, rule.output
+    def __init__(self, offline, threshold=None, **params):
+        super().__init__(threshold=threshold, **params)
+        self.offline = offline  # the OfflineDetector run online
+        self.name = f"{offline.name}-online"
         self.num_points_per_year = offline.num_points_per_year
 
     def _fit(self, y_train, labels_train=None):
-        self.train_len = len(y_train)
-        self.offline._fit(y_train, labels_train)  # learning only: the offline threshold isn't used
-
-    def score(self, y):
-        y = np.asarray(y, dtype=float)
-        scores = np.full(len(y), np.nan)
-        self.rule.reset()
-        # reference: what is already in the training part isn't new
-        self.rule.step(self._analyze_until(y, self.train_len - 1), self.train_len - 1)
-        for t in range(self.train_len, len(y), self.refit_every):
-            scores[t] = self.rule.step(self._analyze_until(y, t), t)
-        return scores
-
-    def _analyze_until(self, y, t):
-        """offline.analyze on y[0..t], or on its last `window` points."""
-        start = 0 if self.window is None else max(0, t + 1 - self.window)
-        return {**self.offline.analyze(y[start:t + 1]), "start": start}
+        """Fit the offline detector on the training part (its own threshold isn't used)."""
+        self.offline._fit(y_train, labels_train)

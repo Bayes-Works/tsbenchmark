@@ -27,7 +27,6 @@ class GaussianNaiveOnlineDetector(OnlineDetector):
     """
 
     name = "GaussianNaive"
-    learning = "semi-supervised"  # fitted on the anomaly-free training part, then updated online
 
     def __init__(self, threshold=None):
         if threshold is not None and not 0 <= threshold < 1:
