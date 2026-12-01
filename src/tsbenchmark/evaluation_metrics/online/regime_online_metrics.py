@@ -102,6 +102,7 @@ def vus_amoc(
     anm_mags,
     data_sampling_freq,
     max_time_to_detection=5,
+    max_false_alarms=None,
     plot=False,
     ax=None,
     color=None,
@@ -114,8 +115,14 @@ def vus_amoc(
     anm_mags: the magnitude of each series, one AMOC curve per distinct value. Each curve sweeps
     the threshold over every distinct score from no alarm to an alarm at every scored step.
 
+    max_false_alarms: the false-alarm tolerance ##, in false alarms per 10 years. VUS-AMOC-## is
+    the volume over the false-alarm rates up to ## only, each curve being cut there by linear
+    interpolation; the plot draws the surface beyond ## in gray.
+
     plot: draw the surface, in a new figure or on the 3-D axes ax (e.g. to compare detectors in
     one plot), in one color or, if color is None, the viridis gradient.
+
+    Returns VUS-AMOC, or (VUS-AMOC, VUS-AMOC-##) if max_false_alarms is given.
 
     Limitations:
     - the scores must not depend on the threshold.
@@ -144,6 +151,11 @@ def vus_amoc(
             )
         curves.append((false_alarms, years / len(windows)))
     vus = area_under_curve(mags, np.array([area_under_curve(x, z) for x, z in curves]))
+    title = f"VUS-AMOC = {vus:.3f}"
+    if max_false_alarms is not None:
+        areas = [area_under_curve(x, z, x_max=max_false_alarms) for x, z in curves]
+        vus_max = area_under_curve(mags, np.array(areas))
+        title += f", VUS-AMOC-{max_false_alarms:g} = {vus_max:.3f}"
     if plot:
         plot_surface(
             curves,
@@ -151,8 +163,9 @@ def vus_amoc(
             "false alarms per 10 years",
             "anomaly magnitude",
             "years to detection",
-            f"VUS-AMOC = {vus:.3f}",
+            title,
             ax=ax,
             color=color,
+            x_max=max_false_alarms,
         )
-    return vus
+    return vus if max_false_alarms is None else (vus, vus_max)

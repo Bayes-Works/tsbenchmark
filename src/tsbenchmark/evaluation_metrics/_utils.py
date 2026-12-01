@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import to_rgba
 
 
 def curve(point_fn, labels, scores, thresholds=None):
@@ -15,8 +16,15 @@ def curve(point_fn, labels, scores, thresholds=None):
     return x, y
 
 
-def area_under_curve(x, y):
-    """Trapezoid area under the points (x, y), in the order given by curve."""
+def area_under_curve(x, y, x_max=None):
+    """Trapezoid area under the points (x, y), in the order given by curve.
+
+    x_max: the area where x <= x_max only, the curve being cut at x_max by linear interpolation
+    (x must be non-decreasing).
+    """
+    if x_max is not None and x_max < x[-1]:
+        keep = x <= x_max
+        x, y = np.r_[x[keep], x_max], np.r_[y[keep], np.interp(x_max, x, y)]
     return np.sum(np.diff(x) * (y[1:] + y[:-1]) / 2)
 
 
@@ -54,11 +62,14 @@ def plot_vs_magnitude(values, ylabel, ylim=None, std=None):
     plt.show()
 
 
-def plot_surface(curves, y, xlabel, ylabel, zlabel, title, ax=None, color=None):
+def plot_surface(curves, y, xlabel, ylabel, zlabel, title, ax=None, color=None, x_max=None):
     """Surface through the curves [(x, z), ...], in a new figure that is shown, or on the 3-D
-    axes ax. color: one color for the surface; None = the viridis gradient."""
+    axes ax. color: one color for the surface; None = the viridis gradient. x_max: the surface
+    where x > x_max is drawn in gray."""
     log_x = [np.log10(1 + x) for x, _ in curves]
     grid = np.linspace(0, max(lx.max() for lx in log_x), 300)
+    if x_max is not None and np.log10(1 + x_max) < grid[-1]:  # the gray part starts on the grid
+        grid = np.unique(np.r_[grid, np.log10(1 + x_max)])
     Z = []
     for lx, (_, z) in zip(log_x, curves):
         lx_unique, last = np.unique(lx[::-1], return_index=True)
@@ -68,8 +79,17 @@ def plot_surface(curves, y, xlabel, ylabel, zlabel, title, ax=None, color=None):
     if show:
         fig = plt.figure(figsize=(7, 5.5))
         ax = fig.add_subplot(projection="3d")
-    style = {"cmap": "viridis"} if color is None else {"color": color, "alpha": 0.6}
-    ax.plot_surface(X, Y, np.array(Z), rcount=len(y), ccount=len(grid), **style)
+    Z = np.array(Z)
+    if x_max is None:
+        style = {"cmap": "viridis"} if color is None else {"color": color, "alpha": 0.6}
+    else:  # one color per face, gray beyond x_max
+        if color is None:
+            colors = plt.cm.viridis(plt.Normalize()(Z))
+        else:
+            colors = np.tile(to_rgba(color, 0.6), Z.shape + (1,))
+        colors[X >= np.log10(1 + x_max)] = to_rgba("0.6", 0.6)
+        style = {"facecolors": colors, "linewidth": 0}  # no edges: they would darken the faces
+    ax.plot_surface(X, Y, Z, rcount=len(y), ccount=len(grid), **style)
     ticks = [t for t in (0, 1, 10, 100, 1000) if np.log10(1 + t) <= grid[-1]]
     ax.set_xticks(np.log10(1 + np.array(ticks)), ticks)
     ax.set(xlabel=f"{xlabel} (log scale)", ylabel=ylabel, zlabel=zlabel, title=title)
