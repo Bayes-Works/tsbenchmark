@@ -51,13 +51,11 @@ class CanariSKFDetector(BaseDetector):
 
     Online: the score at t comes from the filter on the training part then y[:t + 1]. fit and
     load filter the training part once and keep the SKF's state at its end; score() carries the
-    filter on from there over y, in one pass, instead of stepping through score_one/update as an
-    OnlineDetector does.
+    filter on from there over y.
     """
 
     name = "CanariSKF"
     mode = "online"
-    learning = "semi-supervised"  # trained and tuned on the anomaly-free training part
 
     def __init__(
         self, data_sampling_freq, threshold=None, param_space=PARAM_SPACE, num_trial_optimization=50
@@ -71,11 +69,11 @@ class CanariSKFDetector(BaseDetector):
         self.freq, self.time_covariate = CALENDAR[data_sampling_freq]
         self.param_space = param_space
         self.num_trial_optimization = num_trial_optimization
-        self.skf = None  # best SKF of the tuning, at its initial states; set by fit
-        self.data_processor = None  # standardization constants of the training part; set by fit
-        self.end_of_training = None  # SKF state at the end of the training part; set by fit
-        self.train_filter_results = None  # (states, Pr(abnormal)) over the training part
-        self.filter_results = None  # (data_processor, states, Pr(abnormal)) of the last score
+        self.skf = None  # best SKF of the tuning, at its initial states
+        self.train_data_processor = None  # the training part and its standardization constants
+        self.end_of_training = None  # SKF state at the end of the training part, where score starts
+        self.train_filter_results = None  # (states, Pr(abnormal)) over the training part, for plots
+        self.full_filter_results = None  # (data_processor, states, Pr(abnormal)): training part, y
 
     def _data_processor(self, y, **kwargs):
         """canari DataProcess of y on the calendar, with the time covariate."""
@@ -83,27 +81,28 @@ class CanariSKFDetector(BaseDetector):
         data = pd.DataFrame({"y": y}, index=dates)
         return DataProcess(data, time_covariates=[self.time_covariate], **kwargs)
 
-    def _fit(self, y_train, labels_train=None):
-        """Tune the hyperparameters with canari's Optimizer and keep the best SKF."""
-        data_processor = self._data_processor(
+    def _fit(self, y_train):
+        """Tune the hyperparameters with canari's Optimizer, keep the best SKF, then filter the
+        training part with it."""
+        train_data_processor = self._data_processor(
             y_train, train_split=1 - VALIDATION_SPLIT, validation_split=VALIDATION_SPLIT
         )
-        train_data, validation_data, _, all_data = data_processor.get_splits()
-        validation_obs = data_processor.get_data("validation").flatten()
-        scale_mean = data_processor.scale_const_mean[data_processor.output_col]
-        scale_std = data_processor.scale_const_std[data_processor.output_col]
+        # local variables: the trial function below runs in Ray workers, without self
+        train_data, validation_data, _, global_training_data = train_data_processor.get_splits()
+        validation_obs = train_data_processor.get_data("validation").flatten()
+        scale_mean = train_data_processor.scale_const_mean[train_data_processor.output_col]
+        scale_std = train_data_processor.scale_const_std[train_data_processor.output_col]
         num_points_per_year = self.num_points_per_year
 
         def model_with_parameters(param):
-            """One trial: train the LSTM of the normal model, build the SKF, then filter the
-            training part; metric_optim = minus its mean log-likelihood."""
+            """One trial: train the LSTM of the normal model."""
             model = Model(
                 LocalTrend(),
                 LstmNetwork(
                     look_back_len=param["look_back_len"],
-                    num_features=2,  # the time covariate + 1
+                    num_features=2,
                     num_layer=1,
-                    infer_len=3 * num_points_per_year,  # 3 cycles, as 24 * 3 in the example
+                    infer_len=3 * num_points_per_year,
                     num_hidden_unit=50,
                     device="cpu",
                     manual_seed=1,
@@ -138,7 +137,7 @@ class CanariSKFDetector(BaseDetector):
                 norm_to_abnorm_prob=param["norm_to_abnorm_prob"],
             )
             skf.save_initial_states()
-            skf.filter(data=all_data)
+            skf.filter(data=global_training_data)
             skf.metric_optim = -np.nanmean(skf.ll_history)
             skf.load_initial_states()
             return skf
@@ -151,13 +150,12 @@ class CanariSKFDetector(BaseDetector):
         )
         optimizer.optimize()
         self.skf = optimizer.get_best_model()
-        self.data_processor = data_processor
+        self.train_data_processor = train_data_processor
         self._filter_training_part()
 
     def _filter_steps(self, data, start=0):
-        """canari's SKF.filter loop over data from step `start`, carried on from the SKF's current
-        state (SKF.filter restarts its abnormal models from the normal model's states, and resets
-        them at the end): Pr(abnormal) at each step."""
+        """The loop of canari's SKF.filter over data from step `start`, carried on from the SKF's
+        current state (SKF.filter itself resets it at its start and end): Pr(abnormal) per step."""
         abnorm_prob = []
         for x, y in zip(data["x"][start:], data["y"][start:]):
             self.skf.forward(input_covariates=x, obs=y)
@@ -172,12 +170,13 @@ class CanariSKFDetector(BaseDetector):
         """Filter the training part once from the initial states, as SKF.filter does, and keep the
         SKF's state at its end, from which score() filters every y. Then reset the SKF to its
         initial states, which save() exports."""
-        _, _, _, all_data = self.data_processor.get_splits()
-        self.skf._set_same_states_transition_models()  # the start of SKF.filter
+        _, _, _, train_part = self.train_data_processor.get_splits()
+        # start as SKF.filter does: the prior model probabilities, every model at the initial states
+        prior = self.skf.norm_model_prior_prob
+        self.skf.marginal_prob = {"norm": prior, "abnorm": 1 - prior}
+        self.skf._set_same_states_transition_models()
         self.skf.initialize_states_history()
-        self.skf.lstm_net.train()
-        self.skf.lstm_net.num_samples = len(all_data["y"])  # smoothing LSTM
-        abnorm_prob = self._filter_steps(all_data)
+        abnorm_prob = self._filter_steps(train_part)
         self.end_of_training = (  # what the filter carries from one step to the next
             {k: (m.mu_states.copy(), m.var_states.copy()) for k, m in self.skf.model.items()},
             dict(self.skf.marginal_prob),
@@ -199,14 +198,14 @@ class CanariSKFDetector(BaseDetector):
         with open(path, "rb") as file:
             saved = pickle.load(file)
         self.y_train = saved["y_train"]
-        self.data_processor = self._data_processor(
+        self.train_data_processor = self._data_processor(
             self.y_train, train_split=1 - VALIDATION_SPLIT, validation_split=VALIDATION_SPLIT
         )  # same standardization constants as in fit
         self.skf = SKF.load_dict(saved["skf"])
         self.skf.save_initial_states()
         # A freshly built pytagi LSTM ignores the LSTM states set by load_dict until its first
         # forward pass: filter once then reset, as the tuning does before fit keeps the SKF.
-        self.skf.filter(data=self.data_processor.get_splits()[3])
+        self.skf.filter(data=self.train_data_processor.get_splits()[3])
         self.skf.load_initial_states()
         self._filter_training_part()
         print(f"Loaded the SKF from {os.path.normpath(path)}")
@@ -219,8 +218,8 @@ class CanariSKFDetector(BaseDetector):
         data_processor = self._data_processor(  # the training part then y, on one calendar
             np.r_[self.y_train, np.asarray(y, dtype=float)],
             train_split=1.0,
-            scale_const_mean=self.data_processor.scale_const_mean,
-            scale_const_std=self.data_processor.scale_const_std,
+            scale_const_mean=self.train_data_processor.scale_const_mean,
+            scale_const_std=self.train_data_processor.scale_const_std,
         )
         _, _, _, all_data = data_processor.get_splits()
         model_states, marginal_prob, memory = self.end_of_training
@@ -236,7 +235,7 @@ class CanariSKFDetector(BaseDetector):
         for history in ["mu_prior", "var_prior", "mu_posterior", "var_posterior", "mu_smooth",
                         "var_smooth"]:
             setattr(states, history, getattr(train_states, history) + getattr(states, history))
-        self.filter_results = (data_processor, states, np.r_[train_abnorm_prob, abnorm_prob])
+        self.full_filter_results = (data_processor, states, np.r_[train_abnorm_prob, abnorm_prob])
         self.skf.load_initial_states()
         return abnorm_prob
 
@@ -250,7 +249,7 @@ class CanariSKFDetector(BaseDetector):
         """
         alarm = super().detect(y)
         if plot:
-            data_processor, states, abnorm_prob = self.filter_results
+            data_processor, states, abnorm_prob = self.full_filter_results
             fig, axes = plot_skf_states(
                 data_processor=data_processor,
                 states=states,

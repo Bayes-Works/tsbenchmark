@@ -1,5 +1,5 @@
 """Compare detectors on the regime anomaly benchmark: read the outputs their configs saved,
-report their VUS-AMOC and plot their AMOC surfaces in one 3-D plot, one color per detector.
+report their VUS-AMOC and plot their AMOC surfaces in one 3-D plot.
 
 Usage:
     python -m examples.compare_results
@@ -34,7 +34,6 @@ for detector, (path, color) in DETECTORS.items():
     labels = outputs["anm_labels_test"]
     keys = [(name, key) for name in labels for key in labels[name]]
     labels_test = [np.array(labels[n][k]) for n, k in keys]
-    # scores saved as null (NaN) become NaN again
     scores_pred = [np.array(outputs["anm_scores_pred"][n][k], dtype=float) for n, k in keys]
     mags = [abs(ast.literal_eval(k)[0]) for _, k in keys]  # absolute magnitudes of ANM_MAG_LIST
     vus[detector] = vus_amoc(  # (VUS-AMOC, VUS-AMOC-MAX_FALSE_ALARMS)
