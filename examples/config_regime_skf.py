@@ -1,12 +1,15 @@
-"""Regime anomaly benchmark: inject ANM_TYPE anomalies into stationary series, run
-the Canari SKF online detector (tuned and saved to SKF_PATH, or loaded from it),
-save its outputs to OUTPUT_PATH, and report evaluation metrics.
-
+"""Regime anomaly benchmark with the Canari SKF.
+!!! Pre-Alpha version !!!
+This is a pre-alpha version of the script and should be used with caution.  
 Usage:
     python -m examples.config_regime_skf
 """
 
 import os
+
+import matplotlib.pyplot as plt
+import numpy as np
+from tqdm import tqdm
 
 from tsbenchmark.build_dataset import build_dataset
 from tsbenchmark.detector.online.canari_skf_detector import CanariSKFDetector
@@ -16,17 +19,13 @@ from tsbenchmark.evaluation_metrics.online.regime_online_metrics import (
 from tsbenchmark.utils import get_num_points_per_year, save_outputs
 
 # Inputs
-# Define anomalies and time series info
 ANM_TYPE = "trend"
-ANM_MAG_LIST = [0.2, 0.4, 0.6, 0.8, 1.0]  # absolute values, mirrored to both signs (not noise)
-ANM_START_RANGE = (0.4, 0.6)  # allowed anm_start_ratio
-NUM_REP = 20  # use the first NUM_REP anm_start_ratio values within ANM_START_RANGE
-NUM_SERIES = None  # load the first NUM_SERIES columns of TS_PATH; None = all
+ANM_MAG_LIST = [0.2, 0.4, 0.6, 0.8, 1.0]
+ANM_START_RANGE = (0.4, 0.6)
+NUM_REP = 20
+NUM_SERIES = None # load the first NUM_SERIES columns of TS_PATH; None = all
 PLOT_DATASET = True
-THRESHOLD = 0.5  # alarm when the SKF filter probability of the abnormal model exceeds it
-NUM_TRIAL_OPTIMIZATION = 50  # trials of the SKF hyperparameter tuning
-LOAD_SKF = True  # True: load the SKF saved at SKF_PATH; False: tune it, then save it there
-PLOT_DETECTION = True  # plot the SKF hidden states and Pr(abnormal)
+THRESHOLD = 0.5  # alarm when Pr(abnormal) exceeds it
 NUM_TRAIN_CYCLES = 3  # the first NUM_TRAIN_CYCLES yearly cycles train the detector
 DATA_SAMPLING_FREQ = "weekly"  # "daily", "weekly", "monthly" or "quarterly"
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
@@ -34,9 +33,14 @@ TS_PATH = os.path.join(DATA_DIR, "synthetic", "syn_values.csv")
 # TS_PATH = os.path.join(DATA_DIR, "real100", "weekly_values.csv")
 ANM_LOC_PATH = os.path.join(DATA_DIR, "anomaly_info", "anm_single_location.csv")
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
-OUTPUT_PATH = os.path.join(RESULTS_DIR, "config_regime_skf_outputs.json")
+OUTPUT_PATH = os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs__.json")
+# Inputs of this config only
+SERIES_NAMES = None  # run on these series only, e.g. ["ts10", "ts11"]; None = all
+NUM_TRIAL_OPTIMIZATION = 50  # SKF hyperparameter tuning trials, used when LOAD_SKF is False
+LOAD_SKF = True  # True: load the SKFs from SKF_PATH; False: tune them, then save them there
+PLOT_DETECTION = False  # one figure per series with all its versions; close it to go to the next
 MODEL_PARAMS_DIR = os.path.join(os.path.dirname(__file__), "..", "model_params")
-SKF_PATH = os.path.join(MODEL_PARAMS_DIR, "config_regime_skf_model.pkl")
+SKF_PATH = os.path.join(MODEL_PARAMS_DIR, "config_regime_skf_model_{name}_v2.pkl")  # one per series
 
 
 # Load time series and anomalies
@@ -51,40 +55,65 @@ stationary_series, series_with_anomaly, anm_labels, anm_start_ratio, anm_mags = 
     num_series=NUM_SERIES,
     plot_dataset=PLOT_DATASET,
 )
+if SERIES_NAMES is not None:
+    series_with_anomaly = {name: series_with_anomaly[name] for name in SERIES_NAMES}
 
 
-# Detector
+# Detector: per series, an SKF trained on the training stationary series, then
+# run on the test part of each version (anomaly magnitude, repetition)
 train_len = NUM_TRAIN_CYCLES * get_num_points_per_year(DATA_SAMPLING_FREQ)
-# Run only on the first series, to check the SKF: tuned and trained on the anomaly-free training
-# part of its stationary series, or loaded from an earlier run.
-name = next(iter(series_with_anomaly))
-key, y = next(iter(series_with_anomaly[name].items()))
-detector = CanariSKFDetector(
-    DATA_SAMPLING_FREQ, threshold=THRESHOLD, num_trial_optimization=NUM_TRIAL_OPTIMIZATION
-)
-if LOAD_SKF:
-    detector.load(SKF_PATH)
-else:
-    detector.fit(stationary_series[name][:train_len]).save(SKF_PATH)
-anm_labels_pred = {
-    name: {
-        key: detector.detect(y[train_len:], plot=PLOT_DETECTION, anm_labels=anm_labels[name][key])
-    }
-}
-anm_labels_test = {name: {key: anm_labels[name][key][train_len:]}}
-anm_scores_pred = {name: {key: detector.scores}}  # Pr(abnormal) kept by detect, for VUS-AMOC
+anm_labels_pred, anm_labels_test, anm_scores_pred = {}, {}, {}
+for i, name in enumerate(series_with_anomaly, start=1):
+    detector = CanariSKFDetector(
+        DATA_SAMPLING_FREQ, threshold=THRESHOLD, num_trial_optimization=NUM_TRIAL_OPTIMIZATION
+    )
+    if LOAD_SKF:
+        detector.load(SKF_PATH.format(name=name))
+    else:
+        detector.fit(stationary_series[name][:train_len]).save(SKF_PATH.format(name=name))
+    anm_labels_pred[name], anm_labels_test[name], anm_scores_pred[name] = {}, {}, {}
+    versions = tqdm(series_with_anomaly[name].items(), desc=f"{name} ({i}/{len(series_with_anomaly)})")
+    for key, y in versions:
+        anm_labels_pred[name][key] = detector.detect(y[train_len:], plot=False)
+        anm_scores_pred[name][key] = detector.scores  # Pr(abnormal), for VUS-AMOC
+        anm_labels_test[name][key] = anm_labels[name][key][train_len:]
+    if PLOT_DETECTION:  # Pop up per base time series, with one subplot per abnormal version
+        num_cols = len(ANM_MAG_LIST)
+        num_rows = -(-len(series_with_anomaly[name]) // num_cols)
+        fig, axes = plt.subplots(
+            num_rows, num_cols, figsize=(3 * num_cols, 2 * num_rows), sharex=True, squeeze=False
+        )
+        for ax, ((mag, rep), y) in zip(axes.ravel(), series_with_anomaly[name].items()):
+            ax.plot(y, color="0.5", lw=0.7)
+            ax.axvline(train_len, color="k", ls=":", lw=1)  # end of training
+            ax.axvline(np.argmax(anm_labels[name][(mag, rep)]), color="r", ls="--", lw=1)
+            ax_prob = ax.twinx()
+            ax_prob.plot(np.arange(train_len, len(y)), anm_scores_pred[name][(mag, rep)], lw=1)
+            ax_prob.axhline(THRESHOLD, color="C0", ls="--", lw=0.7)
+            ax_prob.set_ylim(-0.05, 1.05)
+            ax.set_title(
+                f"mag {mag:+.1f}, rep {rep}: {anm_labels_pred[name][(mag, rep)].sum()} alarms",
+                fontsize=8,
+            )
+            ax.tick_params(labelsize=7)
+            ax_prob.tick_params(labelsize=7, colors="C0")
+        fig.suptitle(
+            f"{name} ({i}/{len(series_with_anomaly)}): y (gray, left axis), Pr(abnormal) and "
+            "threshold (blue, right axis), end of training (black), anomaly start (red)"
+        )
+        fig.tight_layout()
+        plt.show()
 
 
 # Save results for comparison between different configs
 save_outputs(OUTPUT_PATH, anm_labels_pred, anm_scores_pred, anm_labels_test)
 
 
-# Evaluation
-# Regime online metrics over all series with anomaly
+# Evaluation: regime online metrics over all versions of all series
 keys = [(name, key) for name in anm_labels_test for key in anm_labels_test[name]]
 labels_test = [anm_labels_test[n][k] for n, k in keys]
 labels_pred = [anm_labels_pred[n][k] for n, k in keys]
-mags = [abs(k[0]) for _, k in keys]  # absolute magnitudes of ANM_MAG_LIST
+mags = [abs(k[0]) for _, k in keys]
 print(f"Regime online metrics over {len(keys)} series:")
 print(
     "false_alarm_rate (per 10 years)",
@@ -102,6 +131,6 @@ print(
     "detection_probability per magnitude",
     detection_probability(labels_test, labels_pred, mags, DATA_SAMPLING_FREQ, plot=True),
 )
-# VUS-AMOC sweeps the threshold over the scores: THRESHOLD above does not change it
+# VUS-AMOC sweeps every threshold over the scores
 scores_pred = [anm_scores_pred[n][k] for n, k in keys]
 print("vus_amoc", vus_amoc(labels_test, scores_pred, mags, DATA_SAMPLING_FREQ, plot=True))
