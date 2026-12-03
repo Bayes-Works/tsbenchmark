@@ -17,3 +17,6 @@ build/**
 # Exception
 !data/anomaly_info/
 !data/anomaly_info/anm_single_location.csv
+!data/synthetic/
+!data/synthetic/syn_values.csv
+!data/synthetic/syn_datetimes.csv
