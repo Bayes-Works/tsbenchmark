@@ -21,7 +21,7 @@ MAX_FALSE_ALARMS = 10  # VUS-AMOC-##: the volume up to ## false alarms per 10 ye
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
 DETECTORS = {  # name: (outputs saved by its config, color of its surface)
     "Gaussian naive online": (os.path.join(RESULTS_DIR, "config_regime_outputs.json"), "tab:blue"),
-    "Canari SKF": (os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs.json"), "tab:red"),
+    "Canari SKF": (os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs_2step.json"), "tab:red"),
 }
 
 

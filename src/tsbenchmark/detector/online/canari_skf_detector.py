@@ -87,7 +87,6 @@ class CanariSKFDetector(BaseDetector):
         train_data_processor = self._data_processor(
             y_train, train_split=1 - VALIDATION_SPLIT, validation_split=VALIDATION_SPLIT
         )
-        # local variables: the trial function below runs in Ray workers, without self
         train_data, validation_data, _, global_training_data = train_data_processor.get_splits()
         validation_obs = train_data_processor.get_data("validation").flatten()
         scale_mean = train_data_processor.scale_const_mean[train_data_processor.output_col]
