@@ -12,7 +12,8 @@ import numpy as np
 from tqdm import tqdm
 
 from tsbenchmark.build_dataset import build_dataset
-from tsbenchmark.detector.online.canari_skf_detector import CanariSKFDetector
+# from tsbenchmark.detector.online.canari_skf_detector import CanariSKFDetector
+from tsbenchmark.detector.online.canari_skf_detector_2step import CanariSKFDetector
 from tsbenchmark.evaluation_metrics.online.regime_online_metrics import (
     detection_probability, false_alarm_rate, repeated_alarm_rate, time_to_detection, vus_amoc
 )
@@ -22,7 +23,7 @@ from tsbenchmark.utils import get_num_points_per_year, save_outputs
 ANM_TYPE = "trend"
 ANM_MAG_LIST = [0.2, 0.4, 0.6, 0.8, 1.0]
 ANM_START_RANGE = (0.4, 0.6)
-NUM_REP = 20
+NUM_REP = 2
 NUM_SERIES = None # load the first NUM_SERIES columns of TS_PATH; None = all
 PLOT_DATASET = True
 THRESHOLD = 0.5  # alarm when Pr(abnormal) exceeds it
@@ -33,14 +34,15 @@ TS_PATH = os.path.join(DATA_DIR, "synthetic", "syn_values.csv")
 # TS_PATH = os.path.join(DATA_DIR, "real100", "weekly_values.csv")
 ANM_LOC_PATH = os.path.join(DATA_DIR, "anomaly_info", "anm_single_location.csv")
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
-OUTPUT_PATH = os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs__.json")
+OUTPUT_PATH = os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs_2step__.json")
 # Inputs of this config only
 SERIES_NAMES = None  # run on these series only, e.g. ["ts10", "ts11"]; None = all
-NUM_TRIAL_OPTIMIZATION = 50  # SKF hyperparameter tuning trials, used when LOAD_SKF is False
+NUM_TRIAL_OPTIMIZATION_LSTM = 40  # LSTM hyperparameter tuning trials, used when LOAD_SKF is False
+NUM_TRIAL_OPTIMIZATION_SKF = 50  # SKF hyperparameter tuning trials, used when LOAD_SKF is False
 LOAD_SKF = True  # True: load the SKFs from SKF_PATH; False: tune them, then save them there
-PLOT_DETECTION = False  # one figure per series with all its versions; close it to go to the next
+PLOT_DETECTION = True  # one figure per series with all its versions; close it to go to the next
 MODEL_PARAMS_DIR = os.path.join(os.path.dirname(__file__), "..", "model_params")
-SKF_PATH = os.path.join(MODEL_PARAMS_DIR, "config_regime_skf_model_{name}_v2.pkl")  # one per series
+SKF_PATH = os.path.join(MODEL_PARAMS_DIR, "config_regime_skf_model_{name}_v3.pkl")  # one per series
 
 
 # Load time series and anomalies
@@ -65,7 +67,10 @@ train_len = NUM_TRAIN_CYCLES * get_num_points_per_year(DATA_SAMPLING_FREQ)
 anm_labels_pred, anm_labels_test, anm_scores_pred = {}, {}, {}
 for i, name in enumerate(series_with_anomaly, start=1):
     detector = CanariSKFDetector(
-        DATA_SAMPLING_FREQ, threshold=THRESHOLD, num_trial_optimization=NUM_TRIAL_OPTIMIZATION
+        DATA_SAMPLING_FREQ, 
+        threshold=THRESHOLD, 
+        num_trial_optimization_skf=NUM_TRIAL_OPTIMIZATION_SKF,
+        num_trial_optimization_lstm=NUM_TRIAL_OPTIMIZATION_LSTM,
     )
     if LOAD_SKF:
         detector.load(SKF_PATH.format(name=name))
