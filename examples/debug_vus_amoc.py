@@ -1,50 +1,65 @@
-"""Debug VUS-AMOC with dummy scores: one series per anomaly magnitude, scored by three dummy
-detectors, then their AMOC surfaces.
+"""Debug VUS-AMOC with dummy detectors scored on the test series of the outputs a config saved:
+their VUS-AMOC and AMOC surfaces in one 3-D plot.
 
 Usage:
     python -m examples.debug_vus_amoc
 """
 
+import ast
+import json
+import os
+
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.patches import Patch
 
 from tsbenchmark.evaluation_metrics.online.regime_online_metrics import vus_amoc
+# from tsbenchmark.evaluation_metrics.online.amend_vus_amoc import amend_vus_amoc
 from tsbenchmark.utils import get_num_points_per_year
 
 # Inputs
-ANM_MAG_LIST = [0.2, 0.4, 0.6, 0.8, 1.0]
-DATA_SAMPLING_FREQ = "weekly"
-TEST_LEN = 316  # test steps per series, as in config_regime_skf (472 steps - 3 years of training)
-ANM_START = 50  # test step where the anomaly starts, in every series
-LATE_YEARS = 3  # delay of the clean but late detector
+DATA_SAMPLING_FREQ = "weekly"  # of the series in the outputs
+RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
+OUTPUTS_PATH = os.path.join(RESULTS_DIR, "config_regime_outputs.json")  # its test series are used
+LATE_YEARS = {1: "tab:green", 3: "tab:red"}  # clean but late dummy detectors, delay: color
 
-# One series per magnitude: labels 0 before the anomaly start, 1 from it
-labels = np.r_[np.zeros(ANM_START), np.ones(TEST_LEN - ANM_START)].astype(int)
-labels_test = [labels] * len(ANM_MAG_LIST)
-late_start = ANM_START + LATE_YEARS * get_num_points_per_year(DATA_SAMPLING_FREQ)
-DUMMY_SCORES = {  # name: scores of every series
-    "worst: 0 everywhere": np.zeros(TEST_LEN),
-    "best: 0 before the start, 1 from it": labels.astype(float),
-    "even worse: 1 before the start, 0 from it": 1 - labels.astype(float),
-    "random: uniform in [0, 1]": np.random.default_rng(0).uniform(size=TEST_LEN),
-    f"clean, {LATE_YEARS} years late: 1 from then, 0 before": (
-        np.arange(TEST_LEN) >= late_start
-    ).astype(float),
+
+# Test series of the outputs
+with open(OUTPUTS_PATH) as file:
+    labels = json.load(file)["anm_labels_test"]  # {series name: {"(anm_mag, rep)": list}}
+keys = [(name, key) for name in labels for key in labels[name]]
+labels_test = [np.array(labels[n][k]) for n, k in keys]
+mags = [abs(ast.literal_eval(k)[0]) for _, k in keys]  # absolute magnitudes of ANM_MAG_LIST
+steps = [np.arange(len(labels)) for labels in labels_test]
+starts = [np.flatnonzero(labels)[0] for labels in labels_test]  # anomaly start of each series
+
+# Dummy detectors: name: (scores of every series, color of its surface)
+num_points_per_year = get_num_points_per_year(DATA_SAMPLING_FREQ)
+rng = np.random.default_rng(0)
+dummy_scores = {
+    "Random: uniform in [0, 1]": ([rng.uniform(size=len(t)) for t in steps], "tab:gray"),
 }
-
-num_cols = 3
-num_rows = -(-len(DUMMY_SCORES) // num_cols)
-fig = plt.figure(figsize=(5 * num_cols, 5 * num_rows))
-for i, (detector, scores) in enumerate(DUMMY_SCORES.items(), start=1):
-    ax = fig.add_subplot(num_rows, num_cols, i, projection="3d")
-    vus = vus_amoc(
-        labels_test,
-        [scores] * len(ANM_MAG_LIST),
-        ANM_MAG_LIST,
-        DATA_SAMPLING_FREQ,
-        plot=True,
-        ax=ax,
+# dummy_scores = {}
+for years, color in LATE_YEARS.items():
+    dummy_scores[f"Clean, {years} year{'s' * (years > 1)} late: 1 there, 0 elsewhere"] = (
+        [
+            (t == start + years * num_points_per_year).astype(float)
+            for t, start in zip(steps, starts)
+        ],
+        color,
     )
-    ax.set_title(f"{detector}\nVUS-AMOC = {vus:.1f}", fontsize=9)
-    print(f"{detector}: VUS-AMOC = {vus:.3f}")
+
+fig = plt.figure(figsize=(8, 6))
+ax = fig.add_subplot(projection="3d")
+vus = {}
+for name, (scores_pred, color) in dummy_scores.items():
+    vus[name] = vus_amoc(
+        labels_test, scores_pred, mags, DATA_SAMPLING_FREQ, plot=True, ax=ax, color=color
+    )
+    print(f"{name}: VUS-AMOC = {vus[name]:.3f} over {len(labels_test)} series")
+ax.set_title("VUS-AMOC, lower is better")
+ax.legend(handles=[
+    Patch(color=color, alpha=0.2, label=f"{name}: VUS-AMOC = {vus[name]:.0f}")
+    for name, (_, color) in dummy_scores.items()
+])
 plt.show()
