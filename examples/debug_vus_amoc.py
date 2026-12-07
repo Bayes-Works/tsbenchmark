@@ -54,7 +54,7 @@ ax = fig.add_subplot(projection="3d")
 vus = {}
 for name, (scores_pred, color) in dummy_scores.items():
     vus[name] = vus_amoc(
-        labels_test, scores_pred, mags, DATA_SAMPLING_FREQ, plot=True, ax=ax, color=color
+        labels_test, scores_pred, mags, DATA_SAMPLING_FREQ, plot=True, ax=ax, color=color, interpolation="coin-flip"
     )
     print(f"{name}: VUS-AMOC = {vus[name]:.3f} over {len(labels_test)} series")
 ax.set_title("VUS-AMOC, lower is better")

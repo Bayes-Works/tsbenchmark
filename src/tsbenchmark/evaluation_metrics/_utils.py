@@ -28,6 +28,64 @@ def area_under_curve(x, y, x_max=None):
     return np.sum(np.diff(x) * (y[1:] + y[:-1]) / 2)
 
 
+def coin_flip_curve(
+    windows, thresholds, false_alarms, years, num_points_per_year, max_time_to_detection
+):
+    """AMOC curve read at every integer false-alarm rate b, and the maximum, by coin flip between
+    the neighbouring thresholds A > B around b (FA_A <= b < FA_B): the coin-flip detector alarms
+    where the score exceeds A and, w.p. w = (b - FA_A) / (FA_B - FA_A) at each step, where it
+    equals A. Its false alarms are b in expectation; its mean years to detection is exact.
+
+    windows: the scores of each window where a detection counts (NaN as -inf). thresholds: every
+    distinct score then -inf, decreasing. false_alarms: their false alarms per 10 years. years:
+    their years to detection summed over the windows, a miss counting max_time_to_detection.
+    Returns (grid, mean years to detection of the coin-flip detector at each rate of grid).
+    """
+    # Steps that can change a window's delay under the coin flip between thresholds[j] = A
+    # and the next one: the steps equal to A before A's first alarm, i.e. those equal to
+    # their running max. The r-th of the m such steps is the first alarm w.p. w (1 - w)^r,
+    # and A's first alarm counts w.p. (1 - w)^m.
+    step_j, step_r, step_years, group_j, group_m, group_years = [], [], [], [], [], []
+    for window in windows:
+        run_max = np.maximum.accumulate(window)
+        record = np.flatnonzero((window == run_max) & (window > -np.inf))
+        values, first, counts = np.unique(window[record], return_index=True, return_counts=True)
+        j = len(thresholds) - 1 - np.searchsorted(thresholds[::-1], values)  # A's index
+        a_first = np.searchsorted(run_max, values, "right")  # A's first alarm
+        step_j.append(np.repeat(j, counts))
+        step_r.append(np.arange(len(record)) - np.repeat(first, counts))
+        step_years.append(record / num_points_per_year)
+        group_j.append(j)
+        group_m.append(counts)
+        group_years.append(
+            np.where(a_first < len(window), a_first / num_points_per_year, max_time_to_detection)
+        )
+    order = np.argsort(np.concatenate(step_j), kind="stable")
+    step_j, step_r, step_years = (np.concatenate(v)[order] for v in (step_j, step_r, step_years))
+    order = np.argsort(np.concatenate(group_j), kind="stable")
+    group_j, group_m, group_years = (
+        np.concatenate(v)[order] for v in (group_j, group_m, group_years)
+    )
+
+    # Coin-flip curve at every integer false-alarm rate, and the maximum
+    grid = np.union1d(np.arange(np.floor(false_alarms[-1]) + 1), false_alarms[-1])
+    coin_years = np.empty(len(grid))
+    for g, b in enumerate(grid):
+        j = np.searchsorted(false_alarms, b, "right") - 1  # A: last threshold within b
+        if j == len(thresholds) - 1:
+            coin_years[g] = years[j]
+            continue
+        w = (b - false_alarms[j]) / (false_alarms[j + 1] - false_alarms[j])
+        lo, hi = np.searchsorted(step_j, [j, j + 1])  # steps and groups of A
+        glo, ghi = np.searchsorted(group_j, [j, j + 1])
+        coin_years[g] = (
+            years[j]
+            + np.sum(w * (1 - w) ** step_r[lo:hi] * step_years[lo:hi])
+            + np.sum(((1 - w) ** group_m[glo:ghi] - 1) * group_years[glo:ghi])
+        )
+    return grid, coin_years / len(windows)
+
+
 def anomaly_start_and_first_detection(labels, alarms, max_delay=np.inf):
     """Index of the anomaly start (first nonzero label) and of the first alarm at or after it, at
     most max_delay steps after it; None for what does not exist (no anomaly, or no such alarm)."""

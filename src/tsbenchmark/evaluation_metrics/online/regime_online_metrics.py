@@ -6,6 +6,7 @@ import numpy as np
 from tsbenchmark.evaluation_metrics._utils import (
     anomaly_start_and_first_detection,
     area_under_curve,
+    coin_flip_curve,
     plot_surface,
     plot_vs_magnitude,
 )
@@ -103,6 +104,7 @@ def vus_amoc(
     data_sampling_freq,
     max_time_to_detection=5,
     max_false_alarms=None,
+    interpolation="line",
     plot=False,
     ax=None,
     color=None,
@@ -115,6 +117,12 @@ def vus_amoc(
     anm_mags: the magnitude of each series, one AMOC curve per distinct value. Each curve sweeps
     the threshold over every distinct score from no alarm to an alarm at every scored step.
 
+    interpolation: how each curve goes between the points of neighbouring thresholds.
+    - "line": straight lines (trapezoidal rule).
+    - "coin-flip": the curve is read at every integer false-alarm rate by coin flip between the
+      neighbouring thresholds around it (Davis & Goadrich, 2006): the exact mean years to
+      detection of a detector alarming at random between them (see coin_flip_curve).
+
     max_false_alarms: the false-alarm tolerance ##, in false alarms per 10 years. VUS-AMOC-## is
     the volume over the false-alarm rates up to ## only, each curve being cut there by linear
     interpolation; the plot draws the surface beyond ## in gray.
@@ -126,6 +134,8 @@ def vus_amoc(
 
     Limitations:
     - the scores must not depend on the threshold.
+    - with "coin-flip", the points between thresholds are reached in expectation by a randomised
+      detector, not by any single threshold.
     """
     num_points_per_year = get_num_points_per_year(data_sampling_freq)
     max_delay = int(max_time_to_detection * num_points_per_year)
@@ -149,7 +159,19 @@ def vus_amoc(
             years += np.where(
                 delay < len(window), delay / num_points_per_year, max_time_to_detection
             )
-        curves.append((false_alarms, years / len(windows)))
+        if interpolation == "line":
+            curves.append((false_alarms, years / len(windows)))
+        else:
+            curves.append(
+                coin_flip_curve(
+                    windows,
+                    thresholds,
+                    false_alarms,
+                    years,
+                    num_points_per_year,
+                    max_time_to_detection,
+                )
+            )
     vus = area_under_curve(mags, np.array([area_under_curve(x, z) for x, z in curves]))
     title = f"VUS-AMOC = {vus:.3f}"
     if max_false_alarms is not None:
