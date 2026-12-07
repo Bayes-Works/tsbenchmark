@@ -22,6 +22,15 @@ DATA_SAMPLING_FREQ = "weekly"  # of the series in the outputs
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
 OUTPUTS_PATH = os.path.join(RESULTS_DIR, "config_regime_outputs.json")  # its test series are used
 LATE_YEARS = {1: "tab:green", 3: "tab:red"}  # clean but late dummy detectors, delay: color
+# late dummy detectors with false alarms before the anomaly start:
+# (years late, years before the start of the false alarm(s), their score): color
+LATE_WITH_FALSE_ALARM = {
+    (1, 1, 1.0): "tab:purple",
+    # (3, 2, 1.0): "tab:brown",
+    # (1, 1, 1.0): "tab:olive",
+    # (3, 1, 0.5): "tab:pink",
+    (1, (0.5, 1), 1.0): "tab:cyan",
+}
 
 
 # Test series of the outputs
@@ -30,11 +39,16 @@ with open(OUTPUTS_PATH) as file:
 keys = [(name, key) for name in labels for key in labels[name]]
 labels_test = [np.array(labels[n][k]) for n, k in keys]
 mags = [abs(ast.literal_eval(k)[0]) for _, k in keys]  # absolute magnitudes of ANM_MAG_LIST
+# Only the series with room for every false alarm of LATE_WITH_FALSE_ALARM before the start
+num_points_per_year = get_num_points_per_year(DATA_SAMPLING_FREQ)
+room = max(np.max(before) for _, before, _ in LATE_WITH_FALSE_ALARM) * num_points_per_year
+keep = [np.flatnonzero(labels)[0] >= room for labels in labels_test]
+labels_test = [labels for labels, k in zip(labels_test, keep) if k]
+mags = [mag for mag, k in zip(mags, keep) if k]
 steps = [np.arange(len(labels)) for labels in labels_test]
 starts = [np.flatnonzero(labels)[0] for labels in labels_test]  # anomaly start of each series
 
 # Dummy detectors: name: (scores of every series, color of its surface)
-num_points_per_year = get_num_points_per_year(DATA_SAMPLING_FREQ)
 rng = np.random.default_rng(0)
 dummy_scores = {
     "Random: uniform in [0, 1]": ([rng.uniform(size=len(t)) for t in steps], "tab:gray"),
@@ -44,6 +58,15 @@ for years, color in LATE_YEARS.items():
     dummy_scores[f"Clean, {years} year{'s' * (years > 1)} late: 1 there, 0 elsewhere"] = (
         [
             (t == start + years * num_points_per_year).astype(float)
+            for t, start in zip(steps, starts)
+        ],
+        color,
+    )
+for (years, before, score), color in LATE_WITH_FALSE_ALARM.items():
+    dummy_scores[f"{years} yr late, false alarm scored {score:g} {before} yr before the start"] = (
+        [
+            (t == start + years * num_points_per_year)
+            + score * np.isin(t, start - np.multiply(before, num_points_per_year))
             for t, start in zip(steps, starts)
         ],
         color,

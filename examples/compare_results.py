@@ -15,7 +15,6 @@ import numpy as np
 from matplotlib.patches import Patch
 
 from tsbenchmark.evaluation_metrics.online.regime_online_metrics import vus_amoc
-from tsbenchmark.evaluation_metrics.online.amend_vus_amoc import amend_vus_amoc
 
 # Inputs
 DATA_SAMPLING_FREQ = "weekly"  # of the series in the outputs
@@ -51,7 +50,7 @@ fig = plt.figure(figsize=(8, 6))
 ax = fig.add_subplot(projection="3d")
 vus = {}
 for detector, (labels_test, scores_pred, mags, color) in results.items():
-    vus[detector] = amend_vus_amoc(  # (VUS-AMOC, VUS-AMOC-MAX_FALSE_ALARMS)
+    vus[detector] = vus_amoc(  # (VUS-AMOC, VUS-AMOC-MAX_FALSE_ALARMS)
         labels_test,
         scores_pred,
         mags,
@@ -60,6 +59,7 @@ for detector, (labels_test, scores_pred, mags, color) in results.items():
         plot=True,
         ax=ax,
         color=color,
+        interpolation="coin-flip",
     )
     print(
         f"{detector}: VUS-AMOC = {vus[detector][0]:.3f}, "
