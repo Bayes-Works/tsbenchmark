@@ -1,6 +1,7 @@
 """Compare detectors on the regime anomaly benchmark: read the outputs their configs saved,
-report their VUS-AMOC and plot their AMOC surfaces in one 3-D plot, next to a random dummy
-detector scored on the same series, as in debug_vus_amoc.
+report their scaled VUS-AMOC and plot their AMOC surfaces in one 3-D plot, and their scaled
+surfaces in a second, above the CDF scales, next to a random dummy detector scored on the
+same series, as in debug_vus_amoc.
 
 Usage:
     python -m examples.compare_results
@@ -14,18 +15,20 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Patch
 
+from tsbenchmark.evaluation_metrics._utils import amoc_figure, cdf_scales, plot_scales
 from tsbenchmark.evaluation_metrics.online.regime_online_metrics import vus_amoc
 
 # Inputs
 DATA_SAMPLING_FREQ = "weekly"  # of the series in the outputs
-MAX_FALSE_ALARMS = 10  # VUS-AMOC-##: the volume up to ## false alarms per 10 years only
+MAX_TIME_TO_DETECTION = 5  # years: a miss counts as this
+SCALES = cdf_scales(MAX_TIME_TO_DETECTION)  # of the scaled VUS-AMOC, plotted below the surfaces
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
 DETECTORS = {  # name: (outputs saved by its config, color of its surface)
     "Gaussian naive online": (os.path.join(RESULTS_DIR, "config_regime_outputs.json"), "tab:blue"),
     # "Canari SKF": (os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs_2step.json"), "tab:red"),
     "Canari SKF": (os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs.json"), "tab:red"),
 }
-# RANDOM_BASELINE = ("Random: uniform in [0, 1]", "tab:gray")  # dummy detector: (name, color)
+RANDOM_BASELINE = ("Random", "tab:gray")  # dummy detector, uniform scores in [0, 1]: (name, color)
 
 
 # Outputs of each detector: name: (labels_test, scores_pred, mags, color)
@@ -43,40 +46,35 @@ for detector, (path, color) in DETECTORS.items():
 # read (every config builds the same series)
 rng = np.random.default_rng(0)
 random_scores = [rng.uniform(size=len(labels)) for labels in labels_test]
-# results[RANDOM_BASELINE[0]] = (labels_test, random_scores, mags, RANDOM_BASELINE[1])
+results[RANDOM_BASELINE[0]] = (labels_test, random_scores, mags, RANDOM_BASELINE[1])
 
 
-fig = plt.figure(figsize=(8, 6))
-ax = fig.add_subplot(projection="3d")
+ax, scaled_ax, scale_axes = amoc_figure()
 vus = {}
 for detector, (labels_test, scores_pred, mags, color) in results.items():
-    vus[detector] = vus_amoc(  # (VUS-AMOC, VUS-AMOC-MAX_FALSE_ALARMS)
+    vus[detector] = vus_amoc(  # scaled VUS-AMOC
         labels_test,
         scores_pred,
         mags,
         DATA_SAMPLING_FREQ,
-        max_false_alarms=MAX_FALSE_ALARMS,
+        max_time_to_detection=MAX_TIME_TO_DETECTION,
+        scales=SCALES,
         plot=True,
         ax=ax,
+        scaled_ax=scaled_ax,
         color=color,
         interpolation="coin-flip",
     )
-    print(
-        f"{detector}: VUS-AMOC = {vus[detector][0]:.3f}, "
-        f"VUS-AMOC-{MAX_FALSE_ALARMS} = {vus[detector][1]:.3f} over {len(labels_test)} series"
-    )
+    print(f"{detector}: scaled VUS-AMOC = {vus[detector]:.3f} over {len(labels_test)} series")
 
-ax.set_title(f"VUS-AMOC and VUS-AMOC-{MAX_FALSE_ALARMS}, lower is better")
+ax.set_title("AMOC surfaces")
 ax.legend(handles=[
-    *[
-        Patch(
-            color=color,
-            alpha=0.2,
-            label=f"{detector}: VUS-AMOC = {vus[detector][0]:.0f}, "
-            f"VUS-AMOC-{MAX_FALSE_ALARMS} = {vus[detector][1]:.0f}",
-        )
-        for detector, (*_, color) in results.items()
-    ],
-    Patch(color="0.6", alpha=0.6, label=f"beyond {MAX_FALSE_ALARMS} false alarms per 10 years"),
+    Patch(color=color, alpha=0.2, label=detector) for detector, (*_, color) in results.items()
 ])
+scaled_ax.set_title("Scaled VUS-AMOC, higher is better")
+scaled_ax.legend(handles=[
+    Patch(color=color, alpha=0.2, label=f"{detector}: scaled VUS-AMOC = {vus[detector]:.3f}")
+    for detector, (*_, color) in results.items()
+], loc="upper left")
+plot_scales(SCALES, scale_axes)
 plt.show()

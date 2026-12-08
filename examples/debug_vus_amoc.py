@@ -1,5 +1,6 @@
 """Debug VUS-AMOC with dummy detectors scored on the test series of the outputs a config saved:
-their VUS-AMOC and AMOC surfaces in one 3-D plot.
+their scaled VUS-AMOC, and their AMOC surfaces in one 3-D plot, next to their scaled ones, above
+the CDF scales.
 
 Usage:
     python -m examples.debug_vus_amoc
@@ -13,11 +14,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Patch
 
+from tsbenchmark.evaluation_metrics._utils import amoc_figure, cdf_scales, plot_scales
 from tsbenchmark.evaluation_metrics.online.regime_online_metrics import vus_amoc
 from tsbenchmark.utils import get_num_points_per_year
 
 # Inputs
 DATA_SAMPLING_FREQ = "weekly"  # of the series in the outputs
+MAX_TIME_TO_DETECTION = 5  # years: a miss counts as this
+SCALES = cdf_scales(MAX_TIME_TO_DETECTION)  # of the scaled VUS-AMOC, plotted below the surfaces
 RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
 OUTPUTS_PATH = os.path.join(RESULTS_DIR, "config_regime_outputs.json")  # its test series are used
 LATE_YEARS = {1: "tab:green", 3: "tab:red"}  # clean but late dummy detectors, delay: color
@@ -50,7 +54,7 @@ starts = [np.flatnonzero(labels)[0] for labels in labels_test]  # anomaly start 
 # Dummy detectors: name: (scores of every series, color of its surface)
 rng = np.random.default_rng(0)
 dummy_scores = {
-    "Random: uniform in [0, 1]": ([rng.uniform(size=len(t)) for t in steps], "tab:gray"),
+    "Random": ([rng.uniform(size=len(t)) for t in steps], "tab:gray"),  # uniform in [0, 1]
 }
 # dummy_scores = {}
 for years, color in LATE_YEARS.items():
@@ -71,17 +75,31 @@ for (years, before, score), color in LATE_WITH_FALSE_ALARM.items():
         color,
     )
 
-fig = plt.figure(figsize=(8, 6))
-ax = fig.add_subplot(projection="3d")
+ax, scaled_ax, scale_axes = amoc_figure()
 vus = {}
 for name, (scores_pred, color) in dummy_scores.items():
     vus[name] = vus_amoc(
-        labels_test, scores_pred, mags, DATA_SAMPLING_FREQ, plot=True, ax=ax, color=color, interpolation="coin-flip"
+        labels_test,
+        scores_pred,
+        mags,
+        DATA_SAMPLING_FREQ,
+        max_time_to_detection=MAX_TIME_TO_DETECTION,
+        scales=SCALES,
+        plot=True,
+        ax=ax,
+        scaled_ax=scaled_ax,
+        color=color,
+        interpolation="coin-flip",
     )
-    print(f"{name}: VUS-AMOC = {vus[name]:.3f} over {len(labels_test)} series")
-ax.set_title("VUS-AMOC, lower is better")
+    print(f"{name}: scaled VUS-AMOC = {vus[name]:.3f} over {len(labels_test)} series")
+ax.set_title("AMOC surfaces")
 ax.legend(handles=[
-    Patch(color=color, alpha=0.2, label=f"{name}: VUS-AMOC = {vus[name]:.0f}")
-    for name, (_, color) in dummy_scores.items()
+    Patch(color=color, alpha=0.2, label=name) for name, (_, color) in dummy_scores.items()
 ])
+scaled_ax.set_title("Scaled VUS-AMOC, higher is better")
+scaled_ax.legend(handles=[
+    Patch(color=color, alpha=0.2, label=f"{name}: scaled VUS-AMOC = {vus[name]:.3f}")
+    for name, (_, color) in dummy_scores.items()
+], loc="upper left")
+plot_scales(SCALES, scale_axes)
 plt.show()

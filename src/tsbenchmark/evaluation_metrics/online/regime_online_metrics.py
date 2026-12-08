@@ -1,14 +1,19 @@
 """Regime x Online metrics, over a set of test series: false_alarm_rate, repeated_alarm_rate, 
 time_to_detection, detection_probability, vus_amoc."""
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 from tsbenchmark.evaluation_metrics._utils import (
+    amoc_figure,
     anomaly_start_and_first_detection,
     area_under_curve,
+    cdf_scales,
     coin_flip_curve,
+    plot_scales,
     plot_surface,
     plot_vs_magnitude,
+    scaled_curve,
 )
 from tsbenchmark.utils import get_num_points_per_year
 
@@ -103,28 +108,31 @@ def vus_amoc(
     anm_mags,
     data_sampling_freq,
     max_time_to_detection=5,
-    max_false_alarms=None,
     interpolation="line",
+    scales=None,
     plot=False,
     ax=None,
+    scaled_ax=None,
     color=None,
 ):
-    """VUS-AMOC: volume under the surface of mean years to detection over false alarms per 10
-    years and anomaly magnitude; lower is better. A miss counts as max_time_to_detection (finite),
-    so a detector that misses anomalies gets close to it; the detection probability is not
-    reported separately.
+    """Scaled VUS-AMOC: volume under the AMOC surface, the mean years to detection over the false
+    alarms per 10 years and the anomaly magnitude, in the space where each axis is scaled to
+    [0, 1] by the survival function (1 - cdf) of its distribution in scales, as in scaled_curve;
+    higher is better. A miss counts as max_time_to_detection (finite), so a detector that misses
+    anomalies gets close to 0; the detection probability is not reported separately.
 
     anm_mags: the magnitude of each series, one AMOC curve per distinct value. Each curve sweeps
     the threshold over every distinct score from no alarm to an alarm at every scored step.
 
-    max_false_alarms: the false-alarm tolerance ##, in false alarms per 10 years. VUS-AMOC-## is
-    the volume over the false-alarm rates up to ## only, each curve being cut there by linear
-    interpolation; the plot draws the surface beyond ## in gray.
+    scales: the scipy distributions (false alarms per 10 years, anomaly magnitude, years to
+    detection); None = cdf_scales(max_time_to_detection), the CDFs of canari's SKF objective.
 
-    plot: draw the surface, in a new figure or on the 3-D axes ax (e.g. to compare detectors in
-    one plot), in one color or, if color is None, the viridis gradient.
+    plot: draw the AMOC surface, where the years to detection are read, and the scaled surface,
+    in a new figure (amoc_figure, with the scales below them) or on the 3-D axes ax and scaled_ax
+    (e.g. to compare detectors in one plot; scaled_ax None = no scaled surface), in one color or,
+    if color is None, the viridis gradient.
 
-    Returns VUS-AMOC, or (VUS-AMOC, VUS-AMOC-##) if max_false_alarms is given.
+    Returns the scaled VUS-AMOC.
 
     Limitations:
     - the scores must not depend on the threshold.
@@ -137,6 +145,7 @@ def vus_amoc(
     max_delay = int(max_time_to_detection * num_points_per_year)
     anm_mags = np.asarray(anm_mags)
     mags = np.unique(anm_mags)
+    false_alarm_scale, mag_scale, years_scale = scales or cdf_scales(max_time_to_detection)
     curves = []
     for mag in mags:
         before_start, windows = [], []
@@ -166,24 +175,40 @@ def vus_amoc(
                     years,
                     num_points_per_year,
                     max_time_to_detection,
+                    # also at the points where scaled_curve evaluates the curve
+                    extra_grid=false_alarm_scale.isf(np.linspace(0, 1, 1001)),
                 )
             )
-    vus = area_under_curve(mags, np.array([area_under_curve(x, z) for x, z in curves]))
-    title = f"VUS-AMOC = {vus:.3f}"
-    if max_false_alarms is not None:
-        areas = [area_under_curve(x, z, x_max=max_false_alarms) for x, z in curves]
-        vus_max = area_under_curve(mags, np.array(areas))
-        title += f", VUS-AMOC-{max_false_alarms:g} = {vus_max:.3f}"
+    scaled_curves = [scaled_curve(x, z, false_alarm_scale, years_scale) for x, z in curves]
+    scaled_areas = np.array([area_under_curve(x, z) for x, z in scaled_curves])
+    scaled_vus = area_under_curve(*scaled_curve(mags, scaled_areas, mag_scale))
     if plot:
+        show = ax is None
+        if show:
+            ax, scaled_ax, scale_axes = amoc_figure()
+            plot_scales((false_alarm_scale, mag_scale, years_scale), scale_axes)
         plot_surface(
             curves,
             mags,
             "false alarms per 10 years",
             "anomaly magnitude",
             "years to detection",
-            title,
+            "AMOC surface",
             ax=ax,
             color=color,
-            x_max=max_false_alarms,
         )
-    return vus if max_false_alarms is None else (vus, vus_max)
+        if scaled_ax is not None:
+            plot_surface(
+                scaled_curves,
+                mag_scale.sf(mags),
+                "false alarms per 10 years, 1 - CDF",
+                "anomaly magnitude, 1 - CDF",
+                "years to detection, 1 - CDF",
+                f"scaled VUS-AMOC = {scaled_vus:.3f}",
+                ax=scaled_ax,
+                color=color,
+                log_x=False,
+            )
+        if show:
+            plt.show()
+    return scaled_vus

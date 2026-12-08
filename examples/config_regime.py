@@ -91,4 +91,4 @@ print(
 )
 # VUS-AMOC sweeps the threshold over the scores: THRESHOLD above does not change it
 scores_pred = [anm_scores_pred[n][k] for n, k in keys]
-print("vus_amoc", vus_amoc(labels_test, scores_pred, mags, DATA_SAMPLING_FREQ, plot=True))
+print("scaled vus_amoc", vus_amoc(labels_test, scores_pred, mags, DATA_SAMPLING_FREQ, plot=True))
