@@ -31,20 +31,9 @@ def area_under_curve(x, y, x_max=None):
 def coin_flip_curve(
     windows, thresholds, false_alarms, years, num_points_per_year, max_time_to_detection
 ):
-    """AMOC curve read at every integer false-alarm rate b, and the maximum, by coin flip between
-    the neighbouring thresholds A > B around b (FA_A <= b < FA_B): the coin-flip detector alarms
-    where the score exceeds A and, w.p. w = (b - FA_A) / (FA_B - FA_A) at each step, where it
-    equals A. Its false alarms are b in expectation; its mean years to detection is exact.
-
-    windows: the scores of each window where a detection counts (NaN as -inf). thresholds: every
-    distinct score then -inf, decreasing. false_alarms: their false alarms per 10 years. years:
-    their years to detection summed over the windows, a miss counting max_time_to_detection.
-    Returns (grid, mean years to detection of the coin-flip detector at each rate of grid).
+    """This function interpret and output the amoc points at each false alarm integer, 
+    0, 1, 2, 3..., instead of the original real amoc points.
     """
-    # Steps that can change a window's delay under the coin flip between thresholds[j] = A
-    # and the next one: the steps equal to A before A's first alarm, i.e. those equal to
-    # their running max. The r-th of the m such steps is the first alarm w.p. w (1 - w)^r,
-    # and A's first alarm counts w.p. (1 - w)^m.
     step_j, step_r, step_years, group_j, group_m, group_years = [], [], [], [], [], []
     for window in windows:
         run_max = np.maximum.accumulate(window)

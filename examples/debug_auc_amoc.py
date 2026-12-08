@@ -22,8 +22,8 @@ from tsbenchmark.utils import get_num_points_per_year
 
 # Inputs
 DATA_SAMPLING_FREQ = "weekly"
-SERIES_YEARS = 14  # length of the dummy series
-START_YEARS = 8  # anomaly start: labels 0 before, 1 from then on
+SERIES_YEARS = 18  # length of the dummy series
+START_YEARS = 10  # anomaly start: labels 0 before, 1 from then on
 MAX_TIME_TO_DETECTION = 5  # years, as in vus_amoc: a miss counts as this
 INITIAL_ALARMS = "(0.5, 1), (0.8, 6.3)"  # (score, years before the start), ...
 

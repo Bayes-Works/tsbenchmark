@@ -14,7 +14,6 @@ import numpy as np
 from matplotlib.patches import Patch
 
 from tsbenchmark.evaluation_metrics.online.regime_online_metrics import vus_amoc
-# from tsbenchmark.evaluation_metrics.online.amend_vus_amoc import amend_vus_amoc
 from tsbenchmark.utils import get_num_points_per_year
 
 # Inputs

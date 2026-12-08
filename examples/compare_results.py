@@ -25,7 +25,7 @@ DETECTORS = {  # name: (outputs saved by its config, color of its surface)
     # "Canari SKF": (os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs_2step.json"), "tab:red"),
     "Canari SKF": (os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs.json"), "tab:red"),
 }
-RANDOM_BASELINE = ("Random: uniform in [0, 1]", "tab:gray")  # dummy detector: (name, color)
+# RANDOM_BASELINE = ("Random: uniform in [0, 1]", "tab:gray")  # dummy detector: (name, color)
 
 
 # Outputs of each detector: name: (labels_test, scores_pred, mags, color)
@@ -43,7 +43,7 @@ for detector, (path, color) in DETECTORS.items():
 # read (every config builds the same series)
 rng = np.random.default_rng(0)
 random_scores = [rng.uniform(size=len(labels)) for labels in labels_test]
-results[RANDOM_BASELINE[0]] = (labels_test, random_scores, mags, RANDOM_BASELINE[1])
+# results[RANDOM_BASELINE[0]] = (labels_test, random_scores, mags, RANDOM_BASELINE[1])
 
 
 fig = plt.figure(figsize=(8, 6))

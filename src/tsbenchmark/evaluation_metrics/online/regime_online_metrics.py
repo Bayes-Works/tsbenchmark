@@ -117,12 +117,6 @@ def vus_amoc(
     anm_mags: the magnitude of each series, one AMOC curve per distinct value. Each curve sweeps
     the threshold over every distinct score from no alarm to an alarm at every scored step.
 
-    interpolation: how each curve goes between the points of neighbouring thresholds.
-    - "line": straight lines (trapezoidal rule).
-    - "coin-flip": the curve is read at every integer false-alarm rate by coin flip between the
-      neighbouring thresholds around it (Davis & Goadrich, 2006): the exact mean years to
-      detection of a detector alarming at random between them (see coin_flip_curve).
-
     max_false_alarms: the false-alarm tolerance ##, in false alarms per 10 years. VUS-AMOC-## is
     the volume over the false-alarm rates up to ## only, each curve being cut there by linear
     interpolation; the plot draws the surface beyond ## in gray.
@@ -134,6 +128,8 @@ def vus_amoc(
 
     Limitations:
     - the scores must not depend on the threshold.
+    - the score is conditional on the maximum detection time set by users
+    - the score is conditional on the data sampling frequency
     - with "coin-flip", the points between thresholds are reached in expectation by a randomised
       detector, not by any single threshold.
     """
