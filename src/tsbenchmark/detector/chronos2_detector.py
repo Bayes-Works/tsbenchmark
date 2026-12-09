@@ -11,7 +11,8 @@ class Chronos2Detector(BaseDetector):
     Chronos-2 detector for anomaly detection.
 
     Expanding-window forecast: the first `context_frac` of the data is the initial context, each step
-    forecasts the next `horizon`, then the context grows by that window (capped at the latest `max_context`).
+    forecasts the next `horizon`, then the context grows by that window (capped at the latest `max_context`;
+    `max_context=None` always uses the whole history).
     Observations outside the [lower, upper] quantile band are anomalies.
     """
 
@@ -20,7 +21,7 @@ class Chronos2Detector(BaseDetector):
         model_name: Optional[str] = "amazon/chronos-2",
         quantile_levels: Optional[list] = (0.15, 0.5, 0.85),
         context_frac: Optional[float] = 0.15,
-        max_context: Optional[pd.DateOffset] = pd.DateOffset(years=4),
+        max_context: Optional[pd.DateOffset] = None,
         horizon: Optional[pd.DateOffset] = pd.DateOffset(years=1),
         device: Optional[str] = None,
     ):
@@ -77,8 +78,11 @@ class Chronos2Detector(BaseDetector):
         while start < n:
             # Number of time steps covered by the horizon from this point
             end = min(max(int(index.searchsorted(index[start] + self._horizon)), start + 1), n)
-            # Keep only the latest `max_context` of data before the forecast start
-            context_start = int(index.searchsorted(index[start] - self._max_context))
+            # Keep only the latest `max_context` of data before the forecast start (all of it when None)
+            if self._max_context is None:
+                context_start = 0
+            else:
+                context_start = int(index.searchsorted(index[start] - self._max_context))
             lower, median, upper = self.predict(index[context_start:start], series[context_start:start], end - start)
             observed = series[start:end]
             anomaly[start:end] = (observed < lower) | (observed > upper)

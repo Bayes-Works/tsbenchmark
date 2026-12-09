@@ -87,7 +87,7 @@ def plot_test_results(
         dataframe: time series with a "values" column.
         result: dict {method name: dataframe returned by the detector's `anomaly_score`}.
         method_params: dict {method name: dict of settings needed by the plot}.
-            Chronos2 needs `quantile_levels` and `horizon`.
+            Chronos2 and Chronos3 need `quantile_levels` and `horizon`.
         tolerance: time difference allowed between methods for an anomaly to be common.
         major_locator: matplotlib date locator for the major x ticks,
             e.g. `mdates.YearLocator(2)`. Matplotlib's default when None.
@@ -123,7 +123,7 @@ def plot_test_results(
         if method == "TimeRCD":
             ax.plot(dataframe.index, dataframe["values"], color="tab:red", label="Data")
             ax.set_ylabel("y")
-        elif method == "Chronos2":
+        elif method in ("Chronos2", "Chronos3"):
             quantile_levels = method_params[method]["quantile_levels"]
             horizon = method_params[method]["horizon"]
             ax.plot(dataframe.index, dataframe["values"], color="tab:red", label="Data")
