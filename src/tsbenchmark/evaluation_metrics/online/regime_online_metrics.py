@@ -6,8 +6,10 @@ import numpy as np
 from tsbenchmark.evaluation_metrics._utils import (
     anomaly_start_and_first_detection,
     area_under_curve,
+    coin_flip_curve,
     plot_surface,
     plot_vs_magnitude,
+    scaled_curve,
 )
 from tsbenchmark.utils import get_num_points_per_year
 
@@ -102,21 +104,33 @@ def vus_amoc(
     anm_mags,
     data_sampling_freq,
     max_time_to_detection=5,
+    interpolation="line",
+    scales=None,
     plot=False,
+    ax=None,
+    color=None,
 ):
     """VUS-AMOC: volume under the surface of mean years to detection over false alarms per 10
-    years and anomaly magnitude; lower is better. A miss counts as max_time_to_detection (finite),
-    so a detector that misses anomalies gets close to it; the detection probability is not
-    reported separately.
+    years and anomaly magnitude. A miss counts as max_time_to_detection (finite), so a detector 
+    that misses anomalies gets close to it; the detection probability is not reported separately.
 
-    anm_mags: the magnitude of each series, one AMOC curve per distinct value. Each curve sweeps
-    the threshold over every distinct score from no alarm to an alarm at every scored step. 
+    interpolation: "line" = linear between the points of the thresholds (wrong with sparse thresholds),
+                   "coin-flip" = the expected curve of a detector flipping a coin between two thresholds.
+                   Ref: The Relationship Between PR and ROC Curves, Davis & Goadrich, ICML 2006.
+
+    scales: None = integrate the volume in the raw space, lower is better
+            cdf_scales = integrate the volume in the space scaled by the CDFs as used in Canari's 
+                         SKF objective. Higher is better.    
 
     Limitations:
     - the scores must not depend on the threshold.
+    - the scores depend on the max_time_to_detection defined by user
+    - with "coin-flip", the points between thresholds are reached in expectation by a randomised
+      detector, not by any single threshold.
     """
     num_points_per_year = get_num_points_per_year(data_sampling_freq)
     max_delay = int(max_time_to_detection * num_points_per_year)
+    extra_grid = () if scales is None else scales[0].isf(np.linspace(0, 1, 1001))
     anm_mags = np.asarray(anm_mags)
     mags = np.unique(anm_mags)
     curves = []
@@ -137,15 +151,39 @@ def vus_amoc(
             years += np.where(
                 delay < len(window), delay / num_points_per_year, max_time_to_detection
             )
-        curves.append((false_alarms, years / len(windows)))
-    vus = area_under_curve(mags, np.array([area_under_curve(x, z) for x, z in curves]))
+        if interpolation == "line":
+            curves.append((false_alarms, years / len(windows)))
+        else:
+            curves.append(
+                coin_flip_curve(
+                    windows,
+                    thresholds,
+                    false_alarms,
+                    years,
+                    num_points_per_year,
+                    max_time_to_detection,
+                    extra_grid=extra_grid,
+                )
+            )
+    if scales is None:
+        vus = area_under_curve(mags, np.array([area_under_curve(x, z) for x, z in curves]))
+        y, name, suffix = mags, "VUS-AMOC", ""
+    else:
+        false_alarm_scale, mag_scale, years_scale = scales
+        curves = [scaled_curve(x, z, false_alarm_scale, years_scale) for x, z in curves]
+        areas = np.array([area_under_curve(x, z) for x, z in curves])
+        vus = area_under_curve(*scaled_curve(mags, areas, mag_scale))
+        y, name, suffix = mag_scale.sf(mags), "scaled VUS-AMOC", ", 1 - CDF"
     if plot:
         plot_surface(
             curves,
-            mags,
-            "false alarms per 10 years",
-            "anomaly magnitude",
-            "years to detection",
-            f"VUS-AMOC = {vus:.3f}",
+            y,
+            f"false alarms per 10 years{suffix}",
+            f"anomaly magnitude{suffix}",
+            f"years to detection{suffix}",
+            f"{name} = {vus:.3f}",
+            ax=ax,
+            color=color,
+            log_x=scales is None,
         )
     return vus
