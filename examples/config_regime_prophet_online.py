@@ -1,6 +1,4 @@
-"""Regime anomaly benchmark: inject ANM_TYPE anomalies into stationary series, run
-the Prophet online detector, save its outputs to OUTPUT_PATH, and report
-evaluation metrics.
+"""Regime anomaly benchmark with online Prophet.
 
 Usage:
     python -m examples.config_regime_prophet_online
@@ -22,11 +20,12 @@ from tsbenchmark.utils import get_num_points_per_year, save_outputs
 ANM_TYPE = "trend"
 ANM_MAG_LIST = [0.2, 0.4, 0.6, 0.8, 1.0]  # absolute values, mirrored to both signs (not noise)
 ANM_START_RANGE = (0.4, 0.6)  # allowed anm_start_ratio
-NUM_REP = 5  # use the first NUM_REP anm_start_ratio values within ANM_START_RANGE; 5 = first run (1000 series, ~35 min with REFIT_EVERY = 8), 20 = full benchmark
+NUM_REP = 5  # use the first NUM_REP anm_start_ratio values within ANM_START_RANGE
 NUM_SERIES = None  # load the first NUM_SERIES columns of TS_PATH; None = all
 PLOT_DATASET = True
 THRESHOLD = 0.1  # alarm when the trend slope changes by more than 0.1 std/year (std of the training part) at a changepoint
 REFIT_EVERY = 8  # steps between two refits of Prophet: every 8 weeks for weekly data
+PLOT_REFITS = True  # plot each refit of Prophet, for debugging and visualization
 NUM_TRAIN_CYCLES = 3  # the first NUM_TRAIN_CYCLES yearly cycles train the detector
 DATA_SAMPLING_FREQ = "weekly"  # "daily", "weekly", "monthly" or "quarterly"
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
@@ -62,8 +61,8 @@ for name in series_with_anomaly:
     anm_labels_pred[name], anm_labels_test[name], anm_scores_pred[name] = {}, {}, {}
     for key, y in series_with_anomaly[name].items():
         detector.fit(y[:train_len])
-        anm_labels_pred[name][key] = detector.detect(y[train_len:])
-        anm_scores_pred[name][key] = detector.scores  # scores kept by detect, for VUS-AMOC
+        anm_labels_pred[name][key] = detector.detect(y[train_len:], plot=PLOT_REFITS, anm_labels=anm_labels[name][key])
+        anm_scores_pred[name][key] = detector.scores
         anm_labels_test[name][key] = anm_labels[name][key][train_len:]
         progress.update()
 progress.close()
