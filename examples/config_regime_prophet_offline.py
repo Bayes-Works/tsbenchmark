@@ -1,6 +1,4 @@
-"""Regime anomaly benchmark: inject ANM_TYPE anomalies into stationary series, run
-the Prophet offline detector, save its outputs to OUTPUT_PATH, and report
-evaluation metrics.
+"""Regime anomaly benchmark with offline Prophet.
 
 Usage:
     python -m examples.config_regime_prophet_offline
@@ -62,7 +60,7 @@ for name in series_with_anomaly:
     for key, y in series_with_anomaly[name].items():
         detector.fit(y[:train_len])
         anm_labels_pred[name][key] = detector.detect(y[train_len:])
-        anm_scores_pred[name][key] = detector.scores  # scores kept by detect, for VUS-AMOC
+        anm_scores_pred[name][key] = detector.scores
         anm_labels_test[name][key] = anm_labels[name][key][train_len:]
         progress.update()
 progress.close()
