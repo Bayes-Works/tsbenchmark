@@ -30,6 +30,8 @@ RESULTS_DIR = os.path.join(os.path.dirname(__file__), "..", "results")
 DETECTORS = {
     "Gaussian naive online": (os.path.join(RESULTS_DIR, "config_regime_outputs.json"), "tab:blue"),
     "Canari SKF": (os.path.join(RESULTS_DIR, "config_regime_skf_all_outputs.json"), "tab:red"),
+    "Prophet offline": (os.path.join(RESULTS_DIR, "config_regime_prophet_offline_outputs.json"), "tab:orange"),
+    "Prophet online": (os.path.join(RESULTS_DIR, "config_regime_prophet_online_outputs.json"), "tab:green"),
 }
 RANDOM_BASELINE = ("Random", "tab:gray")  # dummy detector, uniform scores in [0, 1]: (name, color)
 
