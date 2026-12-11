@@ -104,6 +104,7 @@ def vus_amoc(
     anm_mags,
     data_sampling_freq,
     max_time_to_detection=5,
+    *,
     interpolation="line",
     scales=None,
     plot=False,
@@ -128,6 +129,8 @@ def vus_amoc(
     - with "coin-flip", the points between thresholds are reached in expectation by a randomised
       detector, not by any single threshold.
     """
+    if interpolation not in ("line", "coin-flip"):
+        raise ValueError(f'interpolation must be "line" or "coin-flip", got {interpolation!r}')
     num_points_per_year = get_num_points_per_year(data_sampling_freq)
     max_delay = int(max_time_to_detection * num_points_per_year)
     extra_grid = () if scales is None else scales[0].isf(np.linspace(0, 1, 1001))
