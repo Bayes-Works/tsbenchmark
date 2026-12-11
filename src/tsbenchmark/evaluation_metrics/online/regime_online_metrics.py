@@ -128,6 +128,9 @@ def vus_amoc(
     - the scores depend on the max_time_to_detection defined by user
     - with "coin-flip", the points between thresholds are reached in expectation by a randomised
       detector, not by any single threshold.
+    - with "coin-flip" and scales=None, the curve is evaluated only at integer false alarms per
+      10 years and integrated by trapezoid, so the volume is approximate. With scales, it is
+      evaluated at 1001 points evenly spaced in the scaled false-alarm space.
     """
     if interpolation not in ("line", "coin-flip"):
         raise ValueError(f'interpolation must be "line" or "coin-flip", got {interpolation!r}')
