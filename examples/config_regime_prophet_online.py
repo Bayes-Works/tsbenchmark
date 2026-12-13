@@ -20,12 +20,12 @@ from tsbenchmark.utils import get_num_points_per_year, save_outputs
 ANM_TYPE = "trend"
 ANM_MAG_LIST = [0.2, 0.4, 0.6, 0.8, 1.0]  # absolute values, mirrored to both signs (not noise)
 ANM_START_RANGE = (0.4, 0.6)  # allowed anm_start_ratio
-NUM_REP = 5  # use the first NUM_REP anm_start_ratio values within ANM_START_RANGE
+NUM_REP = 20  # use the first NUM_REP anm_start_ratio values within ANM_START_RANGE
 NUM_SERIES = None  # load the first NUM_SERIES columns of TS_PATH; None = all
-PLOT_DATASET = True
+PLOT_DATASET = False
 THRESHOLD = 0.1  # alarm when the trend slope changes by more than 0.1 std/year (std of the training part) at a changepoint
-REFIT_EVERY = 8  # steps between two refits of Prophet: every 8 weeks for weekly data
-PLOT_REFITS = True  # plot each refit of Prophet, for debugging and visualization
+REFIT_EVERY = 1  # steps between two refits of Prophet: every 8 weeks for weekly data
+PLOT_REFITS = False  # plot each refit of Prophet, for debugging and visualization
 NUM_TRAIN_CYCLES = 3  # the first NUM_TRAIN_CYCLES yearly cycles train the detector
 DATA_SAMPLING_FREQ = "weekly"  # "daily", "weekly", "monthly" or "quarterly"
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
@@ -89,11 +89,11 @@ print(
 )
 print(
     "time_to_detection (years) per magnitude",
-    time_to_detection(labels_test, labels_pred, mags, DATA_SAMPLING_FREQ, plot=True),
+    time_to_detection(labels_test, labels_pred, mags, DATA_SAMPLING_FREQ, plot=False),
 )
 print(
     "detection_probability per magnitude",
-    detection_probability(labels_test, labels_pred, mags, DATA_SAMPLING_FREQ, plot=True),
+    detection_probability(labels_test, labels_pred, mags, DATA_SAMPLING_FREQ, plot=False),
 )
 # # VUS-AMOC sweeps the threshold over the scores: THRESHOLD above does not change it
 # scores_pred = [anm_scores_pred[n][k] for n, k in keys]
