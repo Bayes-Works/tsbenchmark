@@ -1,11 +1,11 @@
 """Prophet detector: an offline detector of trend changepoints.
 
-Prophet is fitted to the whole series, the training part then y, standardized with the mean and
-std of the training part. As in https://meta.github.io/prophet/docs/trend_changepoints.html, its
-trend may change rate at potential changepoints placed uniformly in the first changepoint_range
-of the series. The score of y_t is the absolute change of the trend slope at a potential 
-changepoint t, in std/year, 0 elsewhere. Prophet's rate change is in its scaled units we convert
-them to the same scale under which all series can share one threshold, in std/year.
+Prophet is fitted to the whole series standardized with the mean and std of the training part.
+As in https://meta.github.io/prophet/docs/trend_changepoints.html, its trend may change rate at
+potential changepoints placed uniformly in the first changepoint_range of the series. The score
+of y_t is the absolute change of the trend slope at a potential  changepoint t, in std/year, 0
+elsewhere. Prophet's rate change is in its scaled units we convert them to the same scale under
+which all series can share one threshold, in std/year.
 
 Usage:
     detector = ProphetOfflineDetector("weekly", threshold=0.1).fit(y[:train_len])

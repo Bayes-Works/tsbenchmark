@@ -1,8 +1,8 @@
 """Prophet online detector: the Prophet offline detector run online.
 
-Every refit_every steps of y, Prophet is refitted to the data seen so far, the training part then
-y up to that step, as in ProphetOfflineDetector. The score at a refit step is the largest absolute
-slope change [std/year] at the potential changepoints after the training part.
+Every refit_every steps of y, Prophet is refitted to the data seen so far as in ProphetOfflineDetector.
+The score at a refit step is the largest absolute slope change [std/year] at the potential changepoints
+after the training part.
 
 Usage:
     detector = ProphetOnlineDetector("weekly", threshold=0.1, refit_every=4).fit(y[:train_len])
@@ -58,10 +58,7 @@ class ProphetOnlineDetector(OfflineToOnlineDetector):
 
     def plot_refits(self, y, alarm, anm_labels=None):
         """ Plot Prophet at each refit of the last detect, one frame per refit.
-        This function is only for debugging. Can be removed in the final clean version.
-        Top: y standardized with Prophet's fit and trend. 
-        Middle: the slope changes [std/year] at the potential changepoints. 
-        Bottom: the score. anm_labels: true labels of the training part then y."""
+        This function is only for debugging. Can be removed in the final clean version."""
         y_train = np.empty(0) if self.y_train is None else self.y_train
         train_len = len(y_train)
         z = (np.r_[y_train, y] - self.offline.mean) / self.offline.std  # as Prophet sees it
