@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.stats import lognorm, truncnorm
 
 
 def curve(point_fn, labels, scores, thresholds=None):
@@ -18,6 +19,101 @@ def curve(point_fn, labels, scores, thresholds=None):
 def area_under_curve(x, y):
     """Trapezoid area under the points (x, y), in the order given by curve."""
     return np.sum(np.diff(x) * (y[1:] + y[:-1]) / 2)
+
+
+def scaled_curve(x, y, x_scale, y_scale=None, num=1001):
+    """Get the scaled curve by passing the points (x, y) through their scale functions x_scale, y_scale.
+    """
+    x_scaled = np.linspace(x_scale.sf(x[-1]), x_scale.sf(x[0]), num)
+    y = np.interp(x_scale.isf(x_scaled), x, y)
+    return x_scaled, (y if y_scale is None else y_scale.sf(y))
+
+
+def cdf_scales(
+    max_time_to_detection,
+    time_cdf_std=0.2,
+    false_rate_cdf_median=0.1,  # [false alarms/year]
+    false_rate_cdf_shape=0.2,
+    anm_mag_cdf_median=0.5,     # [unit/year]
+    anm_mag_cdf_shape=0.6,
+):
+    """The CDFs of canari's SKF objective.
+
+    max_time_to_detection, truncated to [0, max_time_to_detection] so that its scale function
+    is 1 at 0 years, 0.5 at max_time_to_detection / 2 and 0 at max_time_to_detection.
+    """
+    return (
+        lognorm(false_rate_cdf_shape, scale=10 * false_rate_cdf_median),
+        lognorm(anm_mag_cdf_shape, scale=anm_mag_cdf_median),
+        truncnorm(
+            -0.5 / time_cdf_std,
+            0.5 / time_cdf_std,
+            loc=max_time_to_detection / 2,
+            scale=time_cdf_std * max_time_to_detection,
+        ),
+    )
+
+
+def coin_flip_curve(
+    windows,
+    thresholds,
+    false_alarms,
+    years,
+    num_points_per_year,
+    max_time_to_detection,
+    extra_grid=(),
+):
+    """Interplolate the points between two achievable thresholds by a randomised detector: 
+    between two consecutive thresholds, the steps scored at the higher one alarm with probability w, 
+    so the false-alarm rate goes linearly from one point to the next. 
+    
+    Returns (false-alarm rates, mean years to detection over the windows), at every
+    integer false-alarm rate, at the false-alarm rates extra_grid (e.g. a finer grid for
+    scaled_curve) and at the maximum.
+    """
+    step_j, step_r, step_years, group_j, group_m, group_years = [], [], [], [], [], []
+    for window in windows:
+        run_max = np.maximum.accumulate(window)
+        record = np.flatnonzero((window == run_max) & (window > -np.inf))
+        values, first, counts = np.unique(window[record], return_index=True, return_counts=True)
+        j = len(thresholds) - 1 - np.searchsorted(thresholds[::-1], values)  # A's index
+        a_first = np.searchsorted(run_max, values, "right")  # A's first alarm
+        step_j.append(np.repeat(j, counts))
+        step_r.append(np.arange(len(record)) - np.repeat(first, counts))
+        step_years.append(record / num_points_per_year)
+        group_j.append(j)
+        group_m.append(counts)
+        group_years.append(
+            np.where(a_first < len(window), a_first / num_points_per_year, max_time_to_detection)
+        )
+    order = np.argsort(np.concatenate(step_j), kind="stable")
+    step_j, step_r, step_years = (np.concatenate(v)[order] for v in (step_j, step_r, step_years))
+    order = np.argsort(np.concatenate(group_j), kind="stable")
+    group_j, group_m, group_years = (
+        np.concatenate(v)[order] for v in (group_j, group_m, group_years)
+    )
+
+    # Coin-flip curve at every integer false-alarm rate, the extra grid, and the maximum
+    extra_grid = np.asarray(extra_grid)
+    grid = np.union1d(
+        np.r_[np.arange(np.floor(false_alarms[-1]) + 1), false_alarms[-1]],
+        extra_grid[(extra_grid >= 0) & (extra_grid < false_alarms[-1])],
+    )
+    coin_years = np.empty(len(grid))
+    for g, b in enumerate(grid):
+        j = np.searchsorted(false_alarms, b, "right") - 1  # A: last threshold within b
+        if j == len(thresholds) - 1:
+            coin_years[g] = years[j]
+            continue
+        w = (b - false_alarms[j]) / (false_alarms[j + 1] - false_alarms[j])
+        lo, hi = np.searchsorted(step_j, [j, j + 1])  # steps and groups of A
+        glo, ghi = np.searchsorted(group_j, [j, j + 1])
+        coin_years[g] = (
+            years[j]
+            + np.sum(w * (1 - w) ** step_r[lo:hi] * step_years[lo:hi])
+            + np.sum(((1 - w) ** group_m[glo:ghi] - 1) * group_years[glo:ghi])
+        )
+    return grid, coin_years / len(windows)
 
 
 def anomaly_start_and_first_detection(labels, alarms, max_delay=np.inf):
@@ -54,22 +150,46 @@ def plot_vs_magnitude(values, ylabel, ylim=None, std=None):
     plt.show()
 
 
-def plot_surface(curves, y, xlabel, ylabel, zlabel, title):
-    """Surface through the curves [(x, z), ...]."""
-    log_x = [np.log10(1 + x) for x, _ in curves]
-    grid = np.linspace(0, max(lx.max() for lx in log_x), 300)
+def plot_surface(curves, y, xlabel, ylabel, zlabel, title, ax=None, color=None, log_x=True):
+    """Plot a surface through the curves [(x, z), ...]."""
+    to_x = (lambda x: np.log10(1 + x)) if log_x else np.asarray
+    xs = [to_x(x) for x, _ in curves]
+    grid = np.linspace(0, max(lx.max() for lx in xs), 100)  # more points: slower to rotate
     Z = []
-    for lx, (_, z) in zip(log_x, curves):
+    for lx, (_, z) in zip(xs, curves):
         lx_unique, last = np.unique(lx[::-1], return_index=True)
         Z.append(np.interp(grid, lx_unique, z[::-1][last]))
     X, Y = np.meshgrid(grid, y)
-    fig = plt.figure(figsize=(7, 5.5))
-    ax = fig.add_subplot(projection="3d")
-    ax.plot_surface(X, Y, np.array(Z), cmap="viridis", rcount=len(y), ccount=len(grid))
-    ticks = [t for t in (0, 1, 10, 100, 1000) if np.log10(1 + t) <= grid[-1]]
-    ax.set_xticks(np.log10(1 + np.array(ticks)), ticks)
-    ax.set(xlabel=f"{xlabel} (log scale)", ylabel=ylabel, zlabel=zlabel, title=title)
-    plt.show()
+    show = ax is None
+    if show:
+        fig = plt.figure(figsize=(7, 5.5))
+        ax = fig.add_subplot(projection="3d")
+    style = {"cmap": "viridis"} if color is None else {"color": color, "alpha": 0.6}
+    ax.plot_surface(X, Y, np.array(Z), rcount=len(y), ccount=len(grid), **style)
+    if log_x:
+        ticks = [t for t in (0, 1, 10, 100, 1000) if to_x(t) <= grid[-1]]
+        ax.set_xticks(to_x(np.array(ticks)), ticks)
+        xlabel = f"{xlabel} (log scale)"
+    ax.set(xlabel=xlabel, ylabel=ylabel, zlabel=zlabel, title=title)
+    if show:
+        plt.show()
+
+
+def plot_scales(
+    scales,
+    axes,
+    xlabels=("false alarms per 10 years", "anomaly magnitude", "years to detection"),
+):
+    """Plot the scale function (1 - cdf) with its median."""
+    for ax, scale, xlabel in zip(axes, scales, xlabels):
+        x_max = scale.isf(0)  # upper bound of the support, else where 1 - cdf is 0.001
+        x = np.linspace(0, x_max if np.isfinite(x_max) else scale.isf(1e-3), 200)
+        ax.plot(x, scale.sf(x), color="k", lw=1.5)
+        ax.plot(scale.median(), 0.5, "o", color="k")
+        ax.annotate(f"median {scale.median():.3g}", (scale.median(), 0.5), xytext=(8, 0),
+                    textcoords="offset points", va="center")
+        ax.set(xlabel=xlabel, ylabel="1 - CDF", ylim=(0, 1.02))
+        ax.grid(lw=0.5, color="0.9")
 
 
 def plot_curve(x, y, xlabel, ylabel, title):
