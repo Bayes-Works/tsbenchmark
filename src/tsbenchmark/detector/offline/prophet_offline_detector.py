@@ -43,8 +43,8 @@ class ProphetOfflineDetector(OfflineDetector):
 
     def _fit(self, y_train, labels_train=None):
         """Mean and std of the training part, to standardize the series Prophet is fitted to."""
-        self.mean = float(np.mean(y_train))
-        self.std = float(np.std(y_train, ddof=1))
+        self.mean = float(np.nanmean(y_train))
+        self.std = float(np.nanstd(y_train, ddof=1))
 
     def score(self, y):
         return self.analyze(y)["scores"]
