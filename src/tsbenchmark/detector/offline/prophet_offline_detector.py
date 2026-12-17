@@ -42,7 +42,8 @@ class ProphetOfflineDetector(OfflineDetector):
         self.mean, self.std = 0.0, 1.0  # of the training part, set by fit
 
     def _fit(self, y_train, labels_train=None):
-        """Mean and std of the training part, to standardize the series Prophet is fitted to."""
+        """Mean and std of the training part, for standardization. Prophet itself is fitted in
+        analyze, on the training part and y: it only finds changepoints in the data it is fitted to."""
         self.mean = float(np.nanmean(y_train))
         self.std = float(np.nanstd(y_train, ddof=1))
 
@@ -50,7 +51,8 @@ class ProphetOfflineDetector(OfflineDetector):
         return self.analyze(y)["scores"]
 
     def analyze(self, y):
-        """Output: the scores, the changepoints in y, and the fitted Prophet model."""
+        """Fit Prophet to the training part and y together.
+        Output: the scores, the changepoints in y, and the fitted Prophet model."""
         y = np.asarray(y, dtype=float)
         y_train = np.empty(0) if self.y_train is None else self.y_train
         y_all = (np.r_[y_train, y] - self.mean) / self.std  # standardized

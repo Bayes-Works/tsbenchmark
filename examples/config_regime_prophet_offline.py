@@ -58,7 +58,7 @@ for name in series_with_anomaly:
     progress.set_postfix(series=name)
     anm_labels_pred[name], anm_labels_test[name], anm_scores_pred[name] = {}, {}, {}
     for key, y in series_with_anomaly[name].items():
-        detector.fit(y[:train_len])
+        detector.fit(y[:train_len]) # mean and std only; Prophet is fitted in detect
         anm_labels_pred[name][key] = detector.detect(y[train_len:])
         anm_scores_pred[name][key] = detector.scores
         anm_labels_test[name][key] = anm_labels[name][key][train_len:]
