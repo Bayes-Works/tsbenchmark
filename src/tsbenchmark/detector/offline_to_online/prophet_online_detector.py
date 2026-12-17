@@ -99,8 +99,9 @@ class ProphetOnlineDetector(OfflineToOnlineDetector):
         (score_line,) = ax_s.plot([], [], lw=0.8, color="tab:blue", label="score")
         (score_alarms,) = ax_s.plot([], [], "o", ms=4, color="tab:red", label="alarm")
         ax_s.axhline(self.threshold, ls="--", lw=1, color="0.2", label="threshold")
-        pad = 0.05 * np.ptp(z)
-        ax_y.set(ylabel="y standardized", ylim=(z.min() - pad, z.max() + pad))
+        z_min, z_max = np.nanmin(z), np.nanmax(z)
+        pad = 0.05 * (z_max - z_min)
+        ax_y.set(ylabel="y standardized", ylim=(z_min - pad, z_max + pad))
         limit = 1.1 * max(largest_change, self.threshold)
         ax_c.set(ylabel="slope change\n[std/year]", ylim=(-limit, limit))
         ax_s.set(ylabel="score [std/year]", ylim=(0, limit))
@@ -113,7 +114,7 @@ class ProphetOnlineDetector(OfflineToOnlineDetector):
                 return
             t = train_len + k  # last step Prophet has seen
             model = refit["model"]
-            forecast = model.predict(model.history[["ds"]])
+            forecast = model.predict(model.history_dates.to_frame())  # all steps, NaN in y too
             seen, on = steps[: t + 1], alarms[: t + 1]
             positions = np.array(list(refit["changepoints"]), dtype=int)
             changes = np.array(list(refit["changepoints"].values()))
