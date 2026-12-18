@@ -37,11 +37,23 @@ def load_series(ts_path, num_series=None):
     return {name: values[name].dropna().to_numpy() for name in values.columns}
 
 
-def load_anm_start_ratios(anm_path, anm_start_range, num_rep):
-    """First num_rep anm_start_ratio values within anm_start_range."""
+def load_anm_start_ratios(anm_path, anm_start_range, num_rep, num_obs):
+    """First num_rep anm_start_ratio values within anm_start_range that start the anomaly at
+    distinct time steps of a series."""
     low, high = anm_start_range
     ratios = pd.read_csv(anm_path)["anm_start_ratio"]
-    return [ratio for ratio in ratios if low <= ratio <= high][:num_rep]
+    selected, used_steps = [], set()
+    for ratio in ratios:
+        t = start_index(ratio, num_obs)
+        if low <= ratio <= high and t not in used_steps:
+            selected.append(ratio)
+            used_steps.add(t)
+            if len(selected) == num_rep:
+                return selected
+    raise ValueError(
+        f"Only {len(selected)} distinct start steps in {anm_start_range} for a series of "
+        f"{num_obs} observations, need num_rep={num_rep}"
+    )
 
 
 def build_anm_mags(anm_type, anm_mag_list):
@@ -129,7 +141,7 @@ def build_dataset(
         stationary_series: {name: values}
         series_with_anomaly: {name: {(anm_mag, rep): values}}
         anm_labels: {name: {(anm_mag, rep): labels}}, 1 at the anomalous steps, 0 elsewhere
-        anm_start_ratio: start ratios used, indexed by rep
+        anm_start_ratio: {name: start ratios used for that series, indexed by rep}
         anm_mags: signed magnitudes used, in std of the series
     """
     if anm_type not in ANM_TYPES:
@@ -137,12 +149,12 @@ def build_dataset(
     num_points_per_year = get_num_points_per_year(data_sampling_freq)
     anm_mags = build_anm_mags(anm_type, anm_mag_list)
     stationary_series = load_series(ts_path, num_series)
-    anm_start_ratio = load_anm_start_ratios(anm_path, anm_start_range, num_rep)
 
-    series_with_anomaly, anm_labels = {}, {}
+    series_with_anomaly, anm_labels, anm_start_ratio = {}, {}, {}
     for name, ts in stationary_series.items():
         series_with_anomaly[name], anm_labels[name] = {}, {}
-        for rep, start_ratio in enumerate(anm_start_ratio):
+        anm_start_ratio[name] = load_anm_start_ratios(anm_path, anm_start_range, num_rep, len(ts))
+        for rep, start_ratio in enumerate(anm_start_ratio[name]):
             for mag in anm_mags:
                 y, (start, end) = apply_anomaly(
                     anm_type, ts, start_ratio, mag * ts.std(), num_points_per_year

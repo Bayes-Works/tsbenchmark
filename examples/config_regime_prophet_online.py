@@ -24,7 +24,7 @@ NUM_REP = 20  # use the first NUM_REP anm_start_ratio values within ANM_START_RA
 NUM_SERIES = None  # load the first NUM_SERIES columns of TS_PATH; None = all
 PLOT_DATASET = False
 THRESHOLD = 0.1  # alarm when the trend slope changes by more than 0.1 std/year (std of the training part) at a changepoint
-REFIT_EVERY = 1  # steps between two refits of Prophet: every 8 weeks for weekly data
+REFIT_EVERY = 1  # steps between two refits of Prophet: every 1 weeks for weekly data
 PLOT_REFITS = False  # plot each refit of Prophet, for debugging and visualization
 NUM_TRAIN_CYCLES = 3  # the first NUM_TRAIN_CYCLES yearly cycles train the detector
 DATA_SAMPLING_FREQ = "weekly"  # "daily", "weekly", "monthly" or "quarterly"
